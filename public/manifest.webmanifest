@@ -1,0 +1,12 @@
+{
+  "name": "DroidLab — Native Android Development Studio",
+  "short_name": "DroidLab",
+  "description": "Build native Android apps from anywhere.",
+  "start_url": "/DroidLab/",
+  "scope": "/DroidLab/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#080d19",
+  "theme_color": "#0b1020",
+  "icons": [{ "src": "/DroidLab/droidlab.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
