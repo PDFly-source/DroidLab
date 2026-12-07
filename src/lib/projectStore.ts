@@ -128,7 +128,8 @@ export async function saveProject(project: DroidProject): Promise<void> {
 }
 
 export async function createNativeProject(name: string, language: "Kotlin" | "Java" = "Kotlin"): Promise<DroidProject> {
-  const cleaned = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 28) || "myapp";\n  const safe = /^[a-z]/.test(cleaned) ? cleaned : `app${cleaned}`;
+  const cleaned = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 28) || "myapp";
+  const safe = /^[a-z]/.test(cleaned) ? cleaned : `app${cleaned}`;
   const now = Date.now();
   const packageName = `app.droidlab.${safe}`;
   const mainFile = language === "Kotlin" ? "MainActivity.kt" : "MainActivity.java";
@@ -156,7 +157,8 @@ public class MainActivity extends AppCompatActivity {
     }
 }
 `;
-  const xmlLabel = name.trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\'/g, "&apos;");\n  const project: DroidProject = {
+  const xmlLabel = name.trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\'/g, "&apos;");
+  const project: DroidProject = {
     id: `dl_${crypto.randomUUID()}`,
     name: name.trim(),
     packageName,
