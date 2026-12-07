@@ -80,6 +80,42 @@ function App() {
     setDirty(false);
   }
 
+  async function addProjectFile() {
+    if (!selectedProject) return;
+    const raw = window.prompt("New file path (example: app/src/main/res/values/strings.xml)");
+    if (!raw?.trim()) return;
+    const path = raw.trim().replace(/\\\\/g, "/");
+    if (path.startsWith("/") || path.split("/").some(part => !part || part === "." || part === "..") || selectedProject.files.some(file => file.path === path)) {
+      setError("Invalid path or a file with that path already exists.");
+      return;
+    }
+    const extension = path.split(".").pop()?.toLowerCase() ?? "";
+    const language = ({ kt: "kotlin", java: "java", xml: "xml", kts: "kotlin", json: "json", properties: "properties", md: "markdown" } as Record<string, string>)[extension] ?? "text";
+    const updated = { ...selectedProject, updatedAt: Date.now(), files: [...selectedProject.files, { path, content: "", language }] };
+    try {
+      await saveProject(updated);
+      setProjects(await listProjects());
+      setSelectedPath(path);
+      setEditorText("");
+      setDirty(false);
+      notify("New project file added.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not add file."); }
+  }
+
+  async function deleteCurrentFile() {
+    if (!selectedProject || !selectedFile) return;
+    if (selectedProject.files.length <= 1) { setError("A project must keep at least one file."); return; }
+    if (!window.confirm(`Delete ${selectedPath} from this project?`)) return;
+    const files = selectedProject.files.filter(file => file.path !== selectedPath);
+    const updated = { ...selectedProject, updatedAt: Date.now(), files };
+    await saveProject(updated);
+    setProjects(await listProjects());
+    setSelectedPath(files[0].path);
+    setEditorText(files[0].content);
+    setDirty(false);
+    notify("Project file deleted.");
+  }
+
   async function saveCurrentFile() {
     if (!selectedProject || !selectedFile) return;
     const updated = { ...selectedProject, updatedAt: Date.now(), files: selectedProject.files.map(f => f.path === selectedPath ? { ...f, content: editorText } : f) };
@@ -145,7 +181,7 @@ function App() {
         {isEditor ? <section className="editor-workspace">
           <div className="editor-toolbar"><button className="text-btn" onClick={() => { setActive("My Projects"); setSelectedId(""); }}><ArrowLeft size={15}/> All projects</button><div className="editor-actions"><span className={dirty ? "dirty-indicator" : "saved-indicator"}>{dirty ? "Unsaved changes" : "All changes saved"}</span><button className="outline-btn" onClick={() => downloadProject(selectedProject)}><Download size={14}/> Export</button><button className="primary-btn" onClick={saveCurrentFile} disabled={!dirty}><Save size={15}/> Save file</button></div></div>
           <div className="editor-project-head"><div className="project-icon project-icon-1"><Code2 size={18}/></div><div><h1>{selectedProject.name}</h1><p>{selectedProject.packageName} · {selectedProject.language} · Native Android starter</p></div></div>
-          <div className="editor-layout"><aside className="file-explorer"><div className="explorer-head"><span>PROJECT FILES</span><span>{selectedProject.files.length} files</span></div>{selectedProject.files.map(file => <button key={file.path} className={`file-item ${selectedPath === file.path ? "file-active" : ""}`} onClick={() => openFile(file.path)}><FileCode2 size={14}/><span>{file.path.split("/").pop()}</span></button>)}</aside><section className="code-panel"><div className="code-tab"><FileCode2 size={14}/><span>{selectedPath.split("/").pop()}</span><span className="code-language">{selectedFile?.language}</span></div><textarea className="code-editor" spellCheck={false} value={editorText} onChange={e => { setEditorText(e.target.value); setDirty(true); }} aria-label="Source code editor" /> <div className="editor-status"><span>{selectedPath}</span><span>UTF-8 · {editorText.split("\n").length} lines</span></div></section></div>
+          <div className="editor-layout"><aside className="file-explorer"><div className="explorer-head"><span>PROJECT FILES</span><div className="explorer-actions"><button onClick={addProjectFile} aria-label="Add file" title="Add file"><Plus size={13}/></button><button onClick={deleteCurrentFile} aria-label="Delete selected file" title="Delete selected file"><Trash2 size={13}/></button><span>{selectedProject.files.length} files</span></div></div>{selectedProject.files.map(file => <button key={file.path} className={`file-item ${selectedPath === file.path ? "file-active" : ""}`} onClick={() => openFile(file.path)}><FileCode2 size={14}/><span>{file.path.split("/").pop()}</span></button>)}</aside><section className="code-panel"><div className="code-tab"><FileCode2 size={14}/><span>{selectedPath.split("/").pop()}</span><span className="code-language">{selectedFile?.language}</span></div><textarea className="code-editor" spellCheck={false} value={editorText} onChange={e => { setEditorText(e.target.value); setDirty(true); }} aria-label="Source code editor" /> <div className="editor-status"><span>{selectedPath}</span><span>UTF-8 · {editorText.split("\n").length} lines</span></div></section></div>
           <div className="editor-note"><ShieldCheck size={15}/> Your code is stored locally in this browser. Cloud sync and Android compilation will be connected in later phases.</div>
         </section> : active === "Overview" ? <>
           <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={13}/> YOUR ANDROID WORKSPACE</div><h1>Build something <span>remarkable.</span></h1><p>Your native Android development studio, ready wherever you are.</p></div><div className="project-tools"><label className="outline-btn import-btn"><ArrowDownToLine size={15}/>{importing ? "Importing…" : "Import"}<input type="file" accept=".zip,.json" onChange={importProject} hidden /></label><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></div></section>
