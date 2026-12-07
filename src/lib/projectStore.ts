@@ -1,3 +1,5 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+
 export type ProjectFile = { path: string; content: string; language: string };
 export type DroidProject = {
   id: string;
@@ -12,6 +14,10 @@ export type DroidProject = {
 const DB_NAME = "droidlab-workspace";
 const DB_VERSION = 1;
 const STORE = "projects";
+const MAX_ARCHIVE_BYTES = 25 * 1024 * 1024;
+const MAX_TOTAL_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_FILES = 200;
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -38,6 +44,61 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
     tx.onerror = () => reject(tx.error ?? new Error("Database transaction failed."));
     tx.onabort = () => reject(tx.error ?? new Error("Database transaction was cancelled."));
   });
+}
+
+function safeProjectFilePath(path: string): string {
+  const normalized = path.replace(/\\/g, "/");
+  if (!normalized || normalized.startsWith("/") || /^[a-zA-Z]:/.test(normalized) ||
+      normalized.split("/").some(part => !part || part === "." || part === "..") ||
+      normalized.includes("\0")) {
+    throw new Error("Archive contains an unsafe project file path.");
+  }
+  return normalized;
+}
+
+function inferLanguage(path: string): string {
+  const extension = path.split(".").pop()?.toLowerCase();
+  const languages: Record<string, string> = {
+    kt: "kotlin", java: "java", xml: "xml", kts: "kotlin", gradle: "groovy",
+    properties: "properties", json: "json", md: "markdown", txt: "text",
+    pro: "proguard", yml: "yaml", yaml: "yaml"
+  };
+  return languages[extension ?? ""] ?? "text";
+}
+
+function validateProject(value: unknown): DroidProject {
+  if (!value || typeof value !== "object") throw new Error("Invalid DroidLab project backup.");
+  const input = value as Partial<DroidProject>;
+  if (typeof input.name !== "string" || !input.name.trim() ||
+      typeof input.packageName !== "string" ||
+      (input.language !== "Kotlin" && input.language !== "Java") ||
+      !Array.isArray(input.files) || input.files.length < 1 || input.files.length > MAX_FILES) {
+    throw new Error("Project backup is missing required fields or exceeds the file limit.");
+  }
+  let total = 0;
+  const seen = new Set<string>();
+  const files = input.files.map((entry) => {
+    if (!entry || typeof entry !== "object" || typeof entry.path !== "string" ||
+        typeof entry.content !== "string") throw new Error("Project backup contains an invalid file entry.");
+    const path = safeProjectFilePath(entry.path);
+    if (seen.has(path)) throw new Error("Project backup contains duplicate file paths.");
+    seen.add(path);
+    const size = new TextEncoder().encode(entry.content).byteLength;
+    if (size > MAX_SINGLE_FILE_BYTES) throw new Error(`File is too large: ${path}`);
+    total += size;
+    if (total > MAX_TOTAL_FILE_BYTES) throw new Error("Project exceeds the 20 MB uncompressed import limit.");
+    return { path, content: entry.content, language: typeof entry.language === "string" ? entry.language : inferLanguage(path) };
+  });
+  const now = Date.now();
+  return {
+    id: `dl_${crypto.randomUUID()}`,
+    name: input.name.trim().slice(0, 80),
+    packageName: input.packageName.trim().slice(0, 180),
+    language: input.language,
+    createdAt: now,
+    updatedAt: now,
+    files
+  };
 }
 
 export async function listProjects(): Promise<DroidProject[]> {
@@ -72,8 +133,29 @@ export async function createNativeProject(name: string, language: "Kotlin" | "Ja
   const packageName = `app.droidlab.${safe}`;
   const mainFile = language === "Kotlin" ? "MainActivity.kt" : "MainActivity.java";
   const source = language === "Kotlin"
-    ? `package ${packageName}\n\nimport android.os.Bundle\nimport androidx.activity.ComponentActivity\n\nclass MainActivity : ComponentActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}\n`
-    : `package ${packageName};\n\nimport android.os.Bundle;\nimport androidx.appcompat.app.AppCompatActivity;\n\npublic class MainActivity extends AppCompatActivity {\n    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);\n    }\n}\n`;
+    ? `package ${packageName}
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+    }
+}
+`
+    : `package ${packageName};
+
+import android.os.Bundle;
+import androidx.appcompat.app.AppCompatActivity;
+
+public class MainActivity extends AppCompatActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+    }
+}
+`;
   const project: DroidProject = {
     id: `dl_${crypto.randomUUID()}`,
     name: name.trim(),
@@ -83,10 +165,30 @@ export async function createNativeProject(name: string, language: "Kotlin" | "Ja
     updatedAt: now,
     files: [
       { path: "app/src/main/java/" + packageName.replace(/\./g, "/") + "/" + mainFile, content: source, language: language.toLowerCase() },
-      { path: "app/src/main/AndroidManifest.xml", content: `<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <application android:label="${name.trim()}" android:theme="@android:style/Theme.Material.Light.NoActionBar">\n        <activity android:name=".MainActivity" android:exported="true">\n            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n                <category android:name="android.intent.category.LAUNCHER" />\n            </intent-filter>\n        </activity>\n    </application>\n</manifest>\n`, language: "xml" },
-      { path: "settings.gradle.kts", content: `pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "${name.trim()}"\ninclude(":app")\n`, language: "kotlin" },
-      { path: "build.gradle.kts", content: `plugins { id("com.android.application") version "8.7.3" apply false; id("org.jetbrains.kotlin.android") version "2.0.21" apply false }\n`, language: "kotlin" },
-      { path: "app/build.gradle.kts", content: `plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }\n\nandroid { namespace = "${packageName}"; compileSdk = 35; defaultConfig { applicationId = "${packageName}"; minSdk = 23; targetSdk = 35; versionCode = 1; versionName = "1.0" } }\n\ndependencies { implementation("androidx.core:core-ktx:1.15.0"); implementation("androidx.appcompat:appcompat:1.7.0"); implementation("androidx.activity:activity-ktx:1.10.0") }\n`, language: "kotlin" },
+      { path: "app/src/main/AndroidManifest.xml", content: `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="${name.trim()}" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+`, language: "xml" },
+      { path: "settings.gradle.kts", content: `pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+rootProject.name = "${name.trim()}"
+include(":app")
+`, language: "kotlin" },
+      { path: "build.gradle.kts", content: `plugins { id("com.android.application") version "8.7.3" apply false; id("org.jetbrains.kotlin.android") version "2.0.21" apply false }
+`, language: "kotlin" },
+      { path: "app/build.gradle.kts", content: `plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+
+android { namespace = "${packageName}"; compileSdk = 35; defaultConfig { applicationId = "${packageName}"; minSdk = 23; targetSdk = 35; versionCode = 1; versionName = "1.0" } }
+
+dependencies { implementation("androidx.core:core-ktx:1.15.0"); implementation("androidx.appcompat:appcompat:1.7.0"); implementation("androidx.activity:activity-ktx:1.10.0") }
+`, language: "kotlin" },
       { path: "gradle.properties", content: "org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\n", language: "properties" }
     ]
   };
@@ -95,13 +197,72 @@ export async function createNativeProject(name: string, language: "Kotlin" | "Ja
 }
 
 export async function exportProject(project: DroidProject): Promise<void> {
-  const blob = new Blob([JSON.stringify({ schemaVersion: 1, project }, null, 2)], { type: "application/json" });
+  const entries: Record<string, Uint8Array> = {};
+  const metadata = {
+    format: "droidlab-project",
+    schemaVersion: 1,
+    name: project.name,
+    packageName: project.packageName,
+    language: project.language,
+    createdAt: project.createdAt,
+    exportedAt: Date.now(),
+    files: project.files.map(file => ({ path: file.path, language: file.language }))
+  };
+  entries["droidlab-project.json"] = strToU8(JSON.stringify(metadata, null, 2));
+  for (const file of project.files) {
+    const path = safeProjectFilePath(file.path);
+    entries[path] = strToU8(file.content);
+  }
+  const bytes = zipSync(entries, { level: 6 });
+  const blob = new Blob([bytes], { type: "application/zip" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `${project.name.replace(/[^a-z0-9-_]+/gi, "-")}.droidlab.json`;
+  anchor.download = `${project.name.replace(/[^a-z0-9-_]+/gi, "-") || "android-project"}.zip`;
   anchor.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function importProjectFile(file: File): Promise<DroidProject> {
+  if (file.size > MAX_ARCHIVE_BYTES) throw new Error("Import file exceeds the 25 MB limit.");
+  const buffer = new Uint8Array(await file.arrayBuffer());
+  let project: DroidProject;
+  if (file.name.toLowerCase().endsWith(".json")) {
+    const parsed = JSON.parse(strFromU8(buffer)) as { schemaVersion?: number; project?: unknown };
+    if (parsed.schemaVersion !== 1 || !parsed.project) throw new Error("Unsupported DroidLab JSON backup version.");
+    project = validateProject(parsed.project);
+  } else if (file.name.toLowerCase().endsWith(".zip")) {
+    const archive = unzipSync(buffer);
+    const metaBytes = archive["droidlab-project.json"];
+    if (!metaBytes) throw new Error("ZIP does not contain droidlab-project.json metadata.");
+    const meta = JSON.parse(strFromU8(metaBytes)) as {
+      format?: string; schemaVersion?: number; name?: string; packageName?: string;
+      language?: "Kotlin" | "Java"; files?: Array<{ path: string; language?: string }>;
+    };
+    if (meta.format !== "droidlab-project" || meta.schemaVersion !== 1 ||
+        !meta.name || !meta.packageName || !Array.isArray(meta.files)) {
+      throw new Error("Unsupported or invalid DroidLab ZIP archive.");
+    }
+    if (meta.files.length < 1 || meta.files.length > MAX_FILES) throw new Error("ZIP file count exceeds the import limit.");
+    let total = 0;
+    const files = meta.files.map(item => {
+      const path = safeProjectFilePath(item.path);
+      const bytesForFile = archive[path];
+      if (!bytesForFile) throw new Error(`ZIP is missing project file: ${path}`);
+      if (bytesForFile.byteLength > MAX_SINGLE_FILE_BYTES) throw new Error(`File is too large: ${path}`);
+      total += bytesForFile.byteLength;
+      if (total > MAX_TOTAL_FILE_BYTES) throw new Error("Project exceeds the 20 MB uncompressed import limit.");
+      return { path, content: strFromU8(bytesForFile), language: item.language || inferLanguage(path) };
+    });
+    project = validateProject({
+      name: meta.name, packageName: meta.packageName,
+      language: meta.language === "Java" ? "Java" : "Kotlin", files
+    });
+  } else {
+    throw new Error("Choose a DroidLab .zip or .droidlab.json backup file.");
+  }
+  await saveProject(project);
+  return project;
 }
 
 export async function deleteProject(id: string): Promise<void> {
