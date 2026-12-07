@@ -1,19 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowDownToLine, ArrowRight, Bell, Blocks, Box, Braces,
-  CheckCircle2, ChevronDown, CircleHelp, Clock3, Code2,
-  Cpu, FileCode2, FolderGit2, Hammer, HardDrive,
-  LayoutDashboard, Menu, Plus, Search, Settings2, ShieldCheck,
-  Smartphone, Sparkles, TerminalSquare, X
+  Activity, ArrowDownToLine, ArrowLeft, ArrowRight, Bell, Blocks, Box, Braces,
+  CheckCircle2, ChevronDown, CircleHelp, Clock3, Code2, Cpu, FileCode2,
+  FolderGit2, Hammer, HardDrive, LayoutDashboard, Menu, Plus, Search,
+  Settings2, ShieldCheck, Smartphone, Sparkles, TerminalSquare, Trash2, X,
+  Save, FilePlus2, Download, AlertTriangle
 } from "lucide-react";
-
-type Project = { name: string; packageName: string; language: string; updated: string; status: "Ready" | "Draft"; icon: string };
-
-const initialProjects: Project[] = [
-  { name: "First Android App", packageName: "com.example.firstapp", language: "Kotlin", updated: "Just now", status: "Draft", icon: "A" },
-  { name: "Pocket Notes", packageName: "dev.droidlab.notes", language: "Kotlin + XML", updated: "Yesterday", status: "Ready", icon: "N" },
-  { name: "Utility Toolkit", packageName: "app.tools.utility", language: "Java", updated: "3 days ago", status: "Ready", icon: "U" }
-];
+import { createNativeProject, deleteProject, exportProject, listProjects, saveProject, type DroidProject } from "./lib/projectStore";
 
 const navigation = [
   { label: "Workspace", items: [{ label: "Overview", icon: LayoutDashboard }, { label: "My Projects", icon: FolderGit2 }, { label: "Create App", icon: Plus }] },
@@ -22,51 +15,142 @@ const navigation = [
 ];
 
 function App() {
-  const [projects, setProjects] = useState(initialProjects);
+  const [projects, setProjects] = useState<DroidProject[]>([]);
   const [active, setActive] = useState("Overview");
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
+  const [newLanguage, setNewLanguage] = useState<"Kotlin" | "Java">("Kotlin");
+  const [selectedId, setSelectedId] = useState("");
+  const [selectedPath, setSelectedPath] = useState("");
+  const [editorText, setEditorText] = useState("");
+  const [dirty, setDirty] = useState(false);
   const [toast, setToast] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const selectedProject = projects.find(p => p.id === selectedId);
+  const selectedFile = selectedProject?.files.find(f => f.path === selectedPath);
   const filtered = useMemo(() => projects.filter(p => (p.name + p.packageName).toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
-  function createProject() {
-    const name = newName.trim();
-    if (!name) return;
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "");
-    setProjects([{ name, packageName: "app.droidlab." + (slug || "project"), language: "Kotlin", updated: "Just now", status: "Draft", icon: name[0].toUpperCase() }, ...projects]);
-    setNewName("");
-    setShowCreate(false);
-    setToast("Project workspace created locally.");
+  useEffect(() => {
+    listProjects().then(items => setProjects(items)).catch(e => setError(e instanceof Error ? e.message : "Could not load local projects.")).finally(() => setLoading(false));
+  }, []);
+
+  function notify(message: string) {
+    setToast(message);
     window.setTimeout(() => setToast(""), 2800);
   }
 
+  async function createProject() {
+    if (!newName.trim()) return;
+    try {
+      const project = await createNativeProject(newName, newLanguage);
+      const items = await listProjects();
+      setProjects(items);
+      setSelectedId(project.id);
+      setSelectedPath(project.files[0].path);
+      setEditorText(project.files[0].content);
+      setDirty(false);
+      setNewName("");
+      setShowCreate(false);
+      setActive("Code Editor");
+      notify("Native Android project created and saved on this device.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Project creation failed.");
+    }
+  }
+
+  function openProject(project: DroidProject) {
+    setSelectedId(project.id);
+    setSelectedPath(project.files[0]?.path ?? "");
+    setEditorText(project.files[0]?.content ?? "");
+    setDirty(false);
+    setActive("Code Editor");
+  }
+
+  function openFile(path: string) {
+    if (!selectedProject) return;
+    const file = selectedProject.files.find(f => f.path === path);
+    if (!file) return;
+    setSelectedPath(path);
+    setEditorText(file.content);
+    setDirty(false);
+  }
+
+  async function saveCurrentFile() {
+    if (!selectedProject || !selectedFile) return;
+    const updated = { ...selectedProject, updatedAt: Date.now(), files: selectedProject.files.map(f => f.path === selectedPath ? { ...f, content: editorText } : f) };
+    try {
+      await saveProject(updated);
+      setProjects(await listProjects());
+      setDirty(false);
+      notify("File saved to local project storage.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save file.");
+    }
+  }
+
+  async function removeProject(project: DroidProject) {
+    if (!window.confirm(`Delete "${project.name}" and all its local files? This cannot be undone.`)) return;
+    await deleteProject(project.id);
+    setProjects(await listProjects());
+    if (selectedId === project.id) {
+      setSelectedId("");
+      setSelectedPath("");
+      setEditorText("");
+    }
+    notify("Project deleted from this device.");
+  }
+
+  async function downloadProject(project: DroidProject) {
+    await exportProject(project);
+    notify("Project JSON backup exported.");
+  }
+
+  const isEditor = active === "Code Editor" && !!selectedProject;
   return <div className="app-shell">
     <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
       <div className="brand"><div className="brand-mark"><Cpu size={21} /></div><div><strong>DroidLab</strong><span>BUILD NATIVE. BUILD ANYWHERE.</span></div><button className="icon-btn mobile-close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={19}/></button></div>
-      <div className="workspace-switch"><div className="workspace-avatar">P</div><div><strong>Personal Workspace</strong><span>Free plan</span></div><ChevronDown size={15}/></div>
+      <div className="workspace-switch"><div className="workspace-avatar">P</div><div><strong>Personal Workspace</strong><span>Local device storage</span></div><ChevronDown size={15}/></div>
       <nav>{navigation.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => <button key={item.label} className={`nav-item ${active === item.label ? "active" : ""}`} onClick={() => { setActive(item.label); setMenuOpen(false); }}><item.icon size={17}/><span>{item.label}</span>{item.label === "Build Center" && <i className="nav-dot"/>}</button>)}</div>)}</nav>
-      <div className="sidebar-bottom"><div className="usage-card"><div className="usage-icon"><HardDrive size={16}/></div><div><strong>Local-first workspace</strong><span>Your project data stays on this device.</span></div><CheckCircle2 size={16} className="good-icon"/></div><button className="nav-item"><CircleHelp size={17}/><span>Documentation</span></button><button className="nav-item"><Settings2 size={17}/><span>Settings</span></button><div className="profile"><div className="profile-avatar">PK</div><div><strong>Developer</strong><span>Personal account</span></div><ChevronDown size={15}/></div></div>
+      <div className="sidebar-bottom"><div className="usage-card"><div className="usage-icon"><HardDrive size={16}/></div><div><strong>Local-first workspace</strong><span>Projects are saved in this browser.</span></div><CheckCircle2 size={16} className="good-icon"/></div><button className="nav-item" onClick={() => notify("Documentation will be added in a later phase.")}><CircleHelp size={17}/><span>Documentation</span></button><button className="nav-item" onClick={() => notify("Workspace settings are planned.")}><Settings2 size={17}/><span>Settings</span></button><div className="profile"><div className="profile-avatar">DL</div><div><strong>Developer</strong><span>Personal workspace</span></div><ChevronDown size={15}/></div></div>
     </aside>
     {menuOpen && <button className="scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)}/>}
     <main className="main-area">
-      <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-trigger" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu size={20}/></button><div className="breadcrumb">Workspace <span>/</span> <strong>{active}</strong></div></div><div className="topbar-actions"><div className="system-status"><i/> All systems operational</div><button className="icon-btn" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">PK</div></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-trigger" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu size={20}/></button><div className="breadcrumb">Workspace <span>/</span> <strong>{isEditor ? selectedProject.name : active}</strong></div></div><div className="topbar-actions"><div className="system-status"><i/> Local workspace ready</div><button className="icon-btn" aria-label="Notifications" onClick={() => notify("No new notifications.")}><Bell size={18}/></button><div className="top-avatar">DL</div></div></header>
       <div className="content">
-        <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={13}/> YOUR ANDROID WORKSPACE</div><h1>Build something <span>remarkable.</span></h1><p>Your native Android development studio, ready wherever you are.</p></div><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></section>
-        <section className="hero-panel"><div className="hero-copy"><div className="hero-tag"><span/> MOBILE DEVELOPMENT, REIMAGINED</div><h2>Your ideas.<br/>Native Android power.</h2><p>Write Kotlin or Java, configure Gradle, and build real APKs and AABs with remote CI — all from your phone.</p><button className="hero-btn" onClick={() => setShowCreate(true)}>Create your first app <ArrowRight size={16}/></button><div className="hero-foot"><ShieldCheck size={14}/> Local-first projects <span>·</span> Free-tier build pipeline</div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="phone-card"><div className="phone-speaker"/><div className="phone-screen"><div className="app-mini-icon"><Code2 size={25}/></div><b>Native by design.</b><span>Built with DroidLab</span><div className="mini-bars"><i/><i/><i/></div></div></div><div className="floating-chip chip-code"><Code2 size={15}/> Kotlin</div><div className="floating-chip chip-build"><CheckCircle2 size={15}/> Build ready</div><div className="hero-glow"/></div></section>
-        <section className="section-heading"><div><h3>Workspace overview</h3><p>Your development activity at a glance.</p></div><button className="text-btn" onClick={() => setActive("My Projects")}>View all projects <ArrowRight size={15}/></button></section>
-        <div className="stats-grid"><div className="stat-card"><div className="stat-top"><span>Projects</span><FolderGit2 size={17}/></div><strong>{projects.length.toString().padStart(2, "0")}</strong><small>In your workspace</small></div><div className="stat-card"><div className="stat-top"><span>Builds completed</span><Hammer size={17}/></div><strong>—</strong><small>Build history starts here</small></div><div className="stat-card"><div className="stat-top"><span>Build minutes</span><Clock3 size={17}/></div><strong>—</strong><small>Usage shown after CI setup</small></div><div className="stat-card"><div className="stat-top"><span>Device storage</span><HardDrive size={17}/></div><strong>Local</strong><small>Stored on this device</small></div></div>
-        <section className="projects-section"><div className="section-heading project-heading"><div><h3>Recent projects</h3><p>Pick up where you left off.</p></div><div className="project-tools"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects"/></label><button className="outline-btn" onClick={() => setShowCreate(true)}><Plus size={15}/> New</button></div></div>
-          <div className="project-list">{filtered.map((project, index) => <button className="project-row" key={project.packageName} onClick={() => { setToast("Editor workspace for " + project.name + " is coming in the next phase."); window.setTimeout(() => setToast(""), 3000); }}><div className={`project-icon project-icon-${index % 3}`}>{project.icon}</div><div className="project-info"><strong>{project.name}</strong><span>{project.packageName}</span></div><span className="project-language">{project.language}</span><span className={`status-pill ${project.status === "Ready" ? "ready" : "draft"}`}><i/>{project.status}</span><span className="project-updated">{project.updated}</span><ArrowRight size={16} className="row-arrow"/></button>)}{filtered.length === 0 && <div className="empty-state">No matching projects. Try another search.</div>}</div>
-        </section>
-        <section className="bottom-grid"><div className="quick-card"><div className="quick-icon"><Blocks size={19}/></div><div><h3>Start with a template</h3><p>Kick off with a clean Kotlin or Java project structure.</p><button onClick={() => setShowCreate(true)}>Explore templates <ArrowRight size={14}/></button></div></div><div className="quick-card"><div className="quick-icon purple"><Activity size={19}/></div><div><h3>Build pipeline</h3><p>GitHub Actions will power remote Android builds.</p><button onClick={() => setActive("Build Center")}>Open Build Center <ArrowRight size={14}/></button></div></div></section>
-        <footer><span>© 2026 DroidLab</span><span>Built for developers who build anywhere.</span><span><i/> Foundation setup</span></footer>
+        {error && <div className="error-banner"><AlertTriangle size={16}/><span>{error}</span><button onClick={() => setError("")}>Dismiss</button></div>}
+        {isEditor ? <section className="editor-workspace">
+          <div className="editor-toolbar"><button className="text-btn" onClick={() => { setActive("My Projects"); setSelectedId(""); }}><ArrowLeft size={15}/> All projects</button><div className="editor-actions"><span className={dirty ? "dirty-indicator" : "saved-indicator"}>{dirty ? "Unsaved changes" : "All changes saved"}</span><button className="outline-btn" onClick={() => downloadProject(selectedProject)}><Download size={14}/> Export</button><button className="primary-btn" onClick={saveCurrentFile} disabled={!dirty}><Save size={15}/> Save file</button></div></div>
+          <div className="editor-project-head"><div className="project-icon project-icon-1"><Code2 size={18}/></div><div><h1>{selectedProject.name}</h1><p>{selectedProject.packageName} · {selectedProject.language} · Native Android starter</p></div></div>
+          <div className="editor-layout"><aside className="file-explorer"><div className="explorer-head"><span>PROJECT FILES</span><span>{selectedProject.files.length} files</span></div>{selectedProject.files.map(file => <button key={file.path} className={`file-item ${selectedPath === file.path ? "file-active" : ""}`} onClick={() => openFile(file.path)}><FileCode2 size={14}/><span>{file.path.split("/").pop()}</span></button>)}</aside><section className="code-panel"><div className="code-tab"><FileCode2 size={14}/><span>{selectedPath.split("/").pop()}</span><span className="code-language">{selectedFile?.language}</span></div><textarea className="code-editor" spellCheck={false} value={editorText} onChange={e => { setEditorText(e.target.value); setDirty(true); }} aria-label="Source code editor" /> <div className="editor-status"><span>{selectedPath}</span><span>UTF-8 · {editorText.split("\n").length} lines</span></div></section></div>
+          <div className="editor-note"><ShieldCheck size={15}/> Your code is stored locally in this browser. Cloud sync and Android compilation will be connected in later phases.</div>
+        </section> : active === "Overview" ? <>
+          <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={13}/> YOUR ANDROID WORKSPACE</div><h1>Build something <span>remarkable.</span></h1><p>Your native Android development studio, ready wherever you are.</p></div><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></section>
+          <section className="hero-panel"><div className="hero-copy"><div className="hero-tag"><span/> MOBILE DEVELOPMENT, REIMAGINED</div><h2>Your ideas.<br/>Native Android power.</h2><p>Write Kotlin or Java, edit native project files, and prepare real APK and AAB builds from your phone.</p><button className="hero-btn" onClick={() => setShowCreate(true)}>Create a native app <ArrowRight size={16}/></button><div className="hero-foot"><ShieldCheck size={14}/> Local-first projects <span>·</span> Free-tier build pipeline</div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="phone-card"><div className="phone-speaker"/><div className="phone-screen"><div className="app-mini-icon"><Code2 size={25}/></div><b>Native by design.</b><span>Built with DroidLab</span><div className="mini-bars"><i/><i/><i/></div></div></div><div className="floating-chip chip-code"><Code2 size={15}/> Kotlin</div><div className="floating-chip chip-build"><CheckCircle2 size={15}/> Project ready</div><div className="hero-glow"/></div></section>
+          <section className="section-heading"><div><h3>Workspace overview</h3><p>Your development activity at a glance.</p></div><button className="text-btn" onClick={() => setActive("My Projects")}>View all projects <ArrowRight size={15}/></button></section>
+          <div className="stats-grid"><div className="stat-card"><div className="stat-top"><span>Projects</span><FolderGit2 size={17}/></div><strong>{projects.length.toString().padStart(2, "0")}</strong><small>Saved on this device</small></div><div className="stat-card"><div className="stat-top"><span>Native templates</span><FileCode2 size={17}/></div><strong>02</strong><small>Kotlin and Java starter</small></div><div className="stat-card"><div className="stat-top"><span>Builds completed</span><Clock3 size={17}/></div><strong>—</strong><small>Android CI not connected yet</small></div><div className="stat-card"><div className="stat-top"><span>Storage</span><HardDrive size={17}/></div><strong>Local</strong><small>IndexedDB browser storage</small></div></div>
+          <section className="projects-section"><div className="section-heading project-heading"><div><h3>Recent projects</h3><p>Pick up where you left off.</p></div><div className="project-tools"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects"/></label><button className="outline-btn" onClick={() => setShowCreate(true)}><Plus size={15}/> New</button></div></div><ProjectList projects={filtered} loading={loading} openProject={openProject} removeProject={removeProject} downloadProject={downloadProject}/></section>
+        </> : active === "My Projects" ? <>
+          <section className="welcome-row"><div><div className="eyebrow"><FolderGit2 size={13}/> PROJECT LIBRARY</div><h1>My <span>Projects.</span></h1><p>Native Android workspaces stored on this device.</p></div><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></section>
+          <div className="project-tools library-search"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects"/></label></div>
+          <ProjectList projects={filtered} loading={loading} openProject={openProject} removeProject={removeProject} downloadProject={downloadProject}/>
+        </> : <section className="placeholder-page"><div className="modal-symbol"><Blocks size={24}/></div><div className="eyebrow">DROIDLAB MODULE</div><h1>{active}</h1><p>This module is planned for a later development phase. Your current projects and local files remain available in My Projects.</p><button className="outline-btn" onClick={() => setActive("My Projects")}>Open My Projects <ArrowRight size={15}/></button></section>}
+        <section className="bottom-grid"><div className="quick-card"><div className="quick-icon"><Blocks size={19}/></div><div><h3>Native project templates</h3><p>Create Kotlin or Java Android starter projects with Gradle and Manifest files.</p><button onClick={() => setShowCreate(true)}>Create a project <ArrowRight size={14}/></button></div></div><div className="quick-card"><div className="quick-icon purple"><Activity size={19}/></div><div><h3>Remote build pipeline</h3><p>GitHub Actions Android SDK build integration is the next milestone.</p><button onClick={() => setActive("Build Center")}>View Build Center <ArrowRight size={14}/></button></div></div></section>
+        <footer><span>© 2026 DroidLab</span><span>Build native. Build anywhere.</span><span><i/> Project engine foundation</span></footer>
       </div>
     </main>
-    {showCreate && <div className="modal-backdrop" onClick={() => setShowCreate(false)}><div className="modal" onClick={e => e.stopPropagation()}><button className="icon-btn modal-close" onClick={() => setShowCreate(false)}><X size={18}/></button><div className="modal-symbol"><FileCode2 size={23}/></div><div className="eyebrow">NEW ANDROID PROJECT</div><h2>Create a project</h2><p>Start a native Android workspace. Project creation is currently local to this browser; GitHub sync is part of the next foundation milestone.</p><label className="field-label">Project name</label><input className="modal-input" value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. My Awesome App" autoFocus/><div className="template-choice"><div className="template-logo"><Code2 size={17}/></div><div><strong>Empty Activity · Kotlin</strong><span>Native Android starter · planned template</span></div><CheckCircle2 size={17}/></div><button className="primary-btn modal-submit" onClick={createProject} disabled={!newName.trim()}>Create workspace <ArrowRight size={16}/></button></div></div>}
+    {showCreate && <div className="modal-backdrop" onClick={() => setShowCreate(false)}><div className="modal" onClick={e => e.stopPropagation()}><button className="icon-btn modal-close" onClick={() => setShowCreate(false)}><X size={18}/></button><div className="modal-symbol"><FilePlus2 size={23}/></div><div className="eyebrow">NEW ANDROID PROJECT</div><h2>Create a native app</h2><p>Generate a starter project with source code, AndroidManifest.xml and Gradle configuration. It will be saved locally on this device.</p><label className="field-label">Project name</label><input className="modal-input" value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. My Awesome App" autoFocus/><label className="field-label language-label">Programming language</label><div className="language-switch"><button className={newLanguage === "Kotlin" ? "language-active" : ""} onClick={() => setNewLanguage("Kotlin")}><Code2 size={15}/> Kotlin</button><button className={newLanguage === "Java" ? "language-active" : ""} onClick={() => setNewLanguage("Java")}><Braces size={15}/> Java</button></div><div className="template-choice"><div className="template-logo"><Smartphone size={17}/></div><div><strong>Empty Activity · {newLanguage}</strong><span>Android Gradle project · min SDK 23</span></div><CheckCircle2 size={17}/></div><button className="primary-btn modal-submit" onClick={createProject} disabled={!newName.trim()}>Create native project <ArrowRight size={16}/></button></div></div>}
     {toast && <div className="toast"><CheckCircle2 size={17}/>{toast}</div>}
   </div>;
+}
+
+function ProjectList({ projects, loading, openProject, removeProject, downloadProject }: { projects: DroidProject[]; loading: boolean; openProject: (p: DroidProject) => void; removeProject: (p: DroidProject) => void; downloadProject: (p: DroidProject) => void }) {
+  if (loading) return <div className="empty-state">Loading local projects…</div>;
+  if (!projects.length) return <div className="empty-state">No projects yet. Create your first native Android app.</div>;
+  return <div className="project-list">{projects.map((project, index) => <div className="project-row" key={project.id}><button className={`project-icon project-icon-${index % 3}`} onClick={() => openProject(project)}>{project.name[0]?.toUpperCase() ?? "A"}</button><button className="project-info project-open" onClick={() => openProject(project)}><strong>{project.name}</strong><span>{project.packageName}</span></button><span className="project-language">{project.language}</span><span className="status-pill ready"><i/> Local</span><span className="project-updated">{new Date(project.updatedAt).toLocaleDateString()}</span><button className="row-action" aria-label="Export project" onClick={() => downloadProject(project)}><Download size={15}/></button><button className="row-action danger" aria-label="Delete project" onClick={() => removeProject(project)}><Trash2 size={15}/></button><button className="row-action" aria-label="Open project" onClick={() => openProject(project)}><ArrowRight size={16}/></button></div>)}</div>;
 }
 
 export default App;
