@@ -6,7 +6,7 @@ import {
   Settings2, ShieldCheck, Smartphone, Sparkles, TerminalSquare, Trash2, X,
   Save, FilePlus2, Download, AlertTriangle
 } from "lucide-react";
-import { createNativeProject, deleteProject, exportProject, importProjectFile, listProjects, saveProject, type DroidProject } from "./lib/projectStore";
+import { createNativeProject, deleteProject, exportProject, exportProjectJson, importProjectFile, listProjects, saveProject, type DroidProject } from "./lib/projectStore";
 
 const navigation = [
   { label: "Workspace", items: [{ label: "Overview", icon: LayoutDashboard }, { label: "My Projects", icon: FolderGit2 }, { label: "Create App", icon: Plus }] },
@@ -146,6 +146,30 @@ function App() {
     notify("Project ZIP archive exported.");
   }
 
+  async function downloadJsonBackup(project: DroidProject) {
+    await exportProjectJson(project);
+    notify("Portable JSON backup exported.");
+  }
+
+  async function renameProject(project: DroidProject) {
+    const name = window.prompt("New project name", project.name)?.trim();
+    if (!name || name === project.name) return;
+    if (name.length > 80) { setError("Project names must be 80 characters or fewer."); return; }
+    const updated = { ...project, name, updatedAt: Date.now() };
+    await saveProject(updated);
+    setProjects(await listProjects());
+    notify("Project renamed.");
+  }
+
+  async function showStorageUsage() {
+    if (!navigator.storage?.estimate) { notify("Storage estimate is not supported by this browser."); return; }
+    const estimate = await navigator.storage.estimate();
+    const used = estimate.usage ?? 0;
+    const quota = estimate.quota ?? 0;
+    const mb = (n: number) => (n / 1024 / 1024).toFixed(1);
+    notify(`Browser storage: ${mb(used)} MB used of ${mb(quota)} MB estimated quota.`);
+  }
+
   async function importProject(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -171,7 +195,7 @@ function App() {
       <div className="brand"><div className="brand-mark"><Cpu size={21} /></div><div><strong>DroidLab</strong><span>BUILD NATIVE. BUILD ANYWHERE.</span></div><button className="icon-btn mobile-close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={19}/></button></div>
       <div className="workspace-switch"><div className="workspace-avatar">P</div><div><strong>Personal Workspace</strong><span>Local device storage</span></div><ChevronDown size={15}/></div>
       <nav>{navigation.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => <button key={item.label} className={`nav-item ${active === item.label ? "active" : ""}`} onClick={() => { setActive(item.label); setMenuOpen(false); }}><item.icon size={17}/><span>{item.label}</span>{item.label === "Build Center" && <i className="nav-dot"/>}</button>)}</div>)}</nav>
-      <div className="sidebar-bottom"><div className="usage-card"><div className="usage-icon"><HardDrive size={16}/></div><div><strong>Local-first workspace</strong><span>Projects are saved in this browser.</span></div><CheckCircle2 size={16} className="good-icon"/></div><button className="nav-item" onClick={() => notify("Documentation will be added in a later phase.")}><CircleHelp size={17}/><span>Documentation</span></button><button className="nav-item" onClick={() => notify("Workspace settings are planned.")}><Settings2 size={17}/><span>Settings</span></button><div className="profile"><div className="profile-avatar">DL</div><div><strong>Developer</strong><span>Personal workspace</span></div><ChevronDown size={15}/></div></div>
+      <div className="sidebar-bottom"><div className="usage-card"><div className="usage-icon"><HardDrive size={16}/></div><div><strong>Local-first workspace</strong><span>Projects are saved in this browser.</span></div><button className="storage-info-btn" onClick={showStorageUsage} aria-label="Check browser storage" title="Check browser storage"><HardDrive size={15}/></button><CheckCircle2 size={16} className="good-icon"/></div><button className="nav-item" onClick={() => notify("Documentation will be added in a later phase.")}><CircleHelp size={17}/><span>Documentation</span></button><button className="nav-item" onClick={() => notify("Workspace settings are planned.")}><Settings2 size={17}/><span>Settings</span></button><div className="profile"><div className="profile-avatar">DL</div><div><strong>Developer</strong><span>Personal workspace</span></div><ChevronDown size={15}/></div></div>
     </aside>
     {menuOpen && <button className="scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)}/>}
     <main className="main-area">
@@ -206,7 +230,7 @@ function App() {
 function ProjectList({ projects, loading, openProject, removeProject, downloadProject }: { projects: DroidProject[]; loading: boolean; openProject: (p: DroidProject) => void; removeProject: (p: DroidProject) => void; downloadProject: (p: DroidProject) => void }) {
   if (loading) return <div className="empty-state">Loading local projects…</div>;
   if (!projects.length) return <div className="empty-state">No projects yet. Create your first native Android app.</div>;
-  return <div className="project-list">{projects.map((project, index) => <div className="project-row" key={project.id}><button className={`project-icon project-icon-${index % 3}`} onClick={() => openProject(project)}>{project.name[0]?.toUpperCase() ?? "A"}</button><button className="project-info project-open" onClick={() => openProject(project)}><strong>{project.name}</strong><span>{project.packageName}</span></button><span className="project-language">{project.language}</span><span className="status-pill ready"><i/> Local</span><span className="project-updated">{new Date(project.updatedAt).toLocaleDateString()}</span><button className="row-action" aria-label="Export project" onClick={() => downloadProject(project)}><Download size={15}/></button><button className="row-action danger" aria-label="Delete project" onClick={() => removeProject(project)}><Trash2 size={15}/></button><button className="row-action" aria-label="Open project" onClick={() => openProject(project)}><ArrowRight size={16}/></button></div>)}</div>;
+  return <div className="project-list">{projects.map((project, index) => <div className="project-row" key={project.id}><button className={`project-icon project-icon-${index % 3}`} onClick={() => openProject(project)}>{project.name[0]?.toUpperCase() ?? "A"}</button><button className="project-info project-open" onClick={() => openProject(project)}><strong>{project.name}</strong><span>{project.packageName}</span></button><span className="project-language">{project.language}</span><span className="status-pill ready"><i/> Local</span><span className="project-updated">{new Date(project.updatedAt).toLocaleDateString()}</span><button className="row-action" aria-label="Export ZIP" title="Export ZIP" onClick={() => downloadProject(project)}><Download size={15}/></button><button className="row-action" aria-label="Export JSON backup" title="Export JSON backup" onClick={() => downloadJsonBackup(project)}><FileCode2 size={15}/></button><button className="row-action" aria-label="Rename project" title="Rename project" onClick={() => renameProject(project)}><Settings2 size={15}/></button><button className="row-action danger" aria-label="Delete project" onClick={() => removeProject(project)}><Trash2 size={15}/></button><button className="row-action" aria-label="Open project" onClick={() => openProject(project)}><ArrowRight size={16}/></button></div>)}</div>;
 }
 
 export default App;
