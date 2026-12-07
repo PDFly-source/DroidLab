@@ -64,6 +64,8 @@ function App() {
   }
 
   function openProject(project: DroidProject) {
+    if (dirty && !window.confirm("Discard unsaved changes and open another project?")) return;
+    setDirty(false);
     setSelectedId(project.id);
     setSelectedPath(project.files[0]?.path ?? "");
     setEditorText(project.files[0]?.content ?? "");
@@ -73,8 +75,10 @@ function App() {
 
   function openFile(path: string) {
     if (!selectedProject) return;
+    if (dirty && !window.confirm("Discard unsaved changes and open another file?")) return;
     const file = selectedProject.files.find(f => f.path === path);
     if (!file) return;
+    setDirty(false);
     setSelectedPath(path);
     setEditorText(file.content);
     setDirty(false);
@@ -130,6 +134,7 @@ function App() {
   }
 
   async function removeProject(project: DroidProject) {
+    if (dirty && selectedId === project.id && !window.confirm("Discard unsaved changes and delete this project?")) return;
     if (!window.confirm(`Delete "${project.name}" and all its local files? This cannot be undone.`)) return;
     await deleteProject(project.id);
     setProjects(await listProjects());
@@ -189,12 +194,35 @@ function App() {
     } finally { setImporting(false); }
   }
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        if (active === "Code Editor" && selectedProject && dirty) {
+          event.preventDefault();
+          void saveCurrentFile();
+        }
+      }
+    };
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (dirty) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [active, selectedProject, dirty, editorText, selectedPath]);
+
   const isEditor = active === "Code Editor" && !!selectedProject;
   return <div className="app-shell">
     <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
       <div className="brand"><div className="brand-mark"><Cpu size={21} /></div><div><strong>DroidLab</strong><span>BUILD NATIVE. BUILD ANYWHERE.</span></div><button className="icon-btn mobile-close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={19}/></button></div>
       <div className="workspace-switch"><div className="workspace-avatar">P</div><div><strong>Personal Workspace</strong><span>Local device storage</span></div><ChevronDown size={15}/></div>
-      <nav>{navigation.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => <button key={item.label} className={`nav-item ${active === item.label ? "active" : ""}`} onClick={() => { setActive(item.label); setMenuOpen(false); }}><item.icon size={17}/><span>{item.label}</span>{item.label === "Build Center" && <i className="nav-dot"/>}</button>)}</div>)}</nav>
+      <nav>{navigation.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => <button key={item.label} className={`nav-item ${active === item.label ? "active" : ""}`} onClick={() => { if (dirty && !window.confirm("Discard unsaved changes and leave the editor?")) return; setDirty(false); setActive(item.label); setMenuOpen(false); }}><item.icon size={17}/><span>{item.label}</span>{item.label === "Build Center" && <i className="nav-dot"/>}</button>)}</div>)}</nav>
       <div className="sidebar-bottom"><div className="usage-card"><div className="usage-icon"><HardDrive size={16}/></div><div><strong>Local-first workspace</strong><span>Projects are saved in this browser.</span></div><button className="storage-info-btn" onClick={showStorageUsage} aria-label="Check browser storage" title="Check browser storage"><HardDrive size={15}/></button><CheckCircle2 size={16} className="good-icon"/></div><button className="nav-item" onClick={() => notify("Documentation will be added in a later phase.")}><CircleHelp size={17}/><span>Documentation</span></button><button className="nav-item" onClick={() => notify("Workspace settings are planned.")}><Settings2 size={17}/><span>Settings</span></button><div className="profile"><div className="profile-avatar">DL</div><div><strong>Developer</strong><span>Personal workspace</span></div><ChevronDown size={15}/></div></div>
     </aside>
     {menuOpen && <button className="scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)}/>}
@@ -203,7 +231,7 @@ function App() {
       <div className="content">
         {error && <div className="error-banner"><AlertTriangle size={16}/><span>{error}</span><button onClick={() => setError("")}>Dismiss</button></div>}
         {isEditor ? <section className="editor-workspace">
-          <div className="editor-toolbar"><button className="text-btn" onClick={() => { setActive("My Projects"); setSelectedId(""); }}><ArrowLeft size={15}/> All projects</button><div className="editor-actions"><span className={dirty ? "dirty-indicator" : "saved-indicator"}>{dirty ? "Unsaved changes" : "All changes saved"}</span><button className="outline-btn" onClick={() => downloadProject(selectedProject)}><Download size={14}/> Export</button><button className="primary-btn" onClick={saveCurrentFile} disabled={!dirty}><Save size={15}/> Save file</button></div></div>
+          <div className="editor-toolbar"><button className="text-btn" onClick={() => { if (dirty && !window.confirm("Discard unsaved changes and leave the editor?")) return; setDirty(false); setActive("My Projects"); setSelectedId(""); }}><ArrowLeft size={15}/> All projects</button><div className="editor-actions"><span className={dirty ? "dirty-indicator" : "saved-indicator"}>{dirty ? "Unsaved changes" : "All changes saved"}</span><button className="outline-btn" onClick={() => downloadProject(selectedProject)}><Download size={14}/> Export</button><button className="primary-btn" onClick={saveCurrentFile} disabled={!dirty}><Save size={15}/> Save file</button></div></div>
           <div className="editor-project-head"><div className="project-icon project-icon-1"><Code2 size={18}/></div><div><h1>{selectedProject.name}</h1><p>{selectedProject.packageName} · {selectedProject.language} · Native Android starter</p></div></div>
           <div className="editor-layout"><aside className="file-explorer"><div className="explorer-head"><span>PROJECT FILES</span><div className="explorer-actions"><button onClick={addProjectFile} aria-label="Add file" title="Add file"><Plus size={13}/></button><button onClick={deleteCurrentFile} aria-label="Delete selected file" title="Delete selected file"><Trash2 size={13}/></button><span>{selectedProject.files.length} files</span></div></div>{selectedProject.files.map(file => <button key={file.path} className={`file-item ${selectedPath === file.path ? "file-active" : ""}`} onClick={() => openFile(file.path)}><FileCode2 size={14}/><span>{file.path.split("/").pop()}</span></button>)}</aside><section className="code-panel"><div className="code-tab"><FileCode2 size={14}/><span>{selectedPath.split("/").pop()}</span><span className="code-language">{selectedFile?.language}</span></div><textarea className="code-editor" spellCheck={false} value={editorText} onChange={e => { setEditorText(e.target.value); setDirty(true); }} aria-label="Source code editor" /> <div className="editor-status"><span>{selectedPath}</span><span>UTF-8 · {editorText.split("\n").length} lines</span></div></section></div>
           <div className="editor-note"><ShieldCheck size={15}/> Your code is stored locally in this browser. Cloud sync and Android compilation will be connected in later phases.</div>
