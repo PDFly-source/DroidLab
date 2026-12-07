@@ -6,9 +6,9 @@ DroidLab is a mobile-first development workspace for building real native Androi
 
 ## Current status
 
-Phase 1 foundation is in progress. The initial release provides a responsive workspace dashboard, local project list interactions, an installable PWA shell, and web CI validation.
+Phase 1 foundation is complete: responsive workspace dashboard, installable PWA shell, GitHub Pages deployment, and passing web CI. Phase 2 project engine is in progress: native Kotlin/Java starter generation, IndexedDB persistence, file explorer, editable source files, save, delete, and JSON backup export.
 
-> The current dashboard is a foundation, not a complete Android IDE. Android project generation, GitHub repository synchronization, Android SDK/Gradle build jobs, APK/AAB signing, and artifact management are planned milestones and must be implemented and verified before being advertised as available.
+> The current dashboard is a foundation, not a complete Android IDE. GitHub source synchronization, Android SDK/Gradle build jobs, APK/AAB signing, ZIP import/export, and artifact management are still planned milestones and must be implemented and verified before being advertised as available.
 
 ## Product principles
 
@@ -45,7 +45,7 @@ The Vite base path is configured for the repository name `/DroidLab/`. A Pages d
 ## Roadmap
 
 1. **Phase 1 — Foundation:** app shell, PWA baseline, responsive navigation, project workspace model, CI checks.
-2. **Phase 2 — Project engine:** durable local projects, import/export, templates, file explorer and editor.
+2. **Phase 2 — Project engine:** native Kotlin/Java starter generation and IndexedDB project persistence are implemented; ZIP import/export, richer editor tooling and file operations remain in progress.
 3. **Phase 3 — GitHub bridge:** repository connect, safe source sync, workflow dispatch and build status.
 4. **Phase 4 — Android build system:** JDK, Android SDK, Gradle, debug APK and AAB pipelines.
 5. **Phase 5 — Release & security:** signing secrets, artifact verification, APK inspection and release management.
