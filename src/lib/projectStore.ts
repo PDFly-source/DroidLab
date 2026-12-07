@@ -223,6 +223,31 @@ export async function exportProject(project: DroidProject): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export async function exportProjectJson(project: DroidProject): Promise<void> {
+  const backup = {
+    format: "droidlab-json-backup",
+    schemaVersion: 1,
+    exportedAt: Date.now(),
+    project: {
+      name: project.name,
+      packageName: project.packageName,
+      language: project.language,
+      files: project.files.map(file => ({
+        path: safeProjectFilePath(file.path),
+        content: file.content,
+        language: file.language
+      }))
+    }
+  };
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${project.name.replace(/[^a-z0-9-_]+/gi, "-") || "android-project"}.droidlab.json`;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export async function importProjectFile(file: File): Promise<DroidProject> {
   if (file.size > MAX_ARCHIVE_BYTES) throw new Error("Import file exceeds the 25 MB limit.");
   const buffer = new Uint8Array(await file.arrayBuffer());
