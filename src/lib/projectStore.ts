@@ -178,7 +178,7 @@ public class MainActivity extends AppCompatActivity {
 `, language: "xml" },
       { path: "settings.gradle.kts", content: `pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
-rootProject.name = "${name.trim()}"
+rootProject.name = "${name.trim().replace(/\\/g, "").replace(/"/g, "\\\"")}"
 include(":app")
 `, language: "kotlin" },
       { path: "build.gradle.kts", content: `plugins { id("com.android.application") version "8.7.3" apply false; id("org.jetbrains.kotlin.android") version "2.0.21" apply false }
@@ -253,10 +253,37 @@ export async function importProjectFile(file: File): Promise<DroidProject> {
   const buffer = new Uint8Array(await file.arrayBuffer());
   let project: DroidProject;
   if (file.name.toLowerCase().endsWith(".json")) {
-    const parsed = JSON.parse(strFromU8(buffer)) as { schemaVersion?: number; project?: unknown };
+    const parsed = JSON.parse(strFromU8(buffer)) as { format?: string; schemaVersion?: number; project?: unknown };
     if (parsed.format !== "droidlab-json-backup" || parsed.schemaVersion !== 1 || !parsed.project) throw new Error("Unsupported DroidLab JSON backup version.");
     project = validateProject(parsed.project);
   } else if (file.name.toLowerCase().endsWith(".zip")) {
+    // Check the ZIP central directory before decompression to cap expanded sizes.
+    const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    let endRecord = -1;
+    for (let offset = Math.max(0, buffer.length - 65557); offset <= buffer.length - 22; offset++) {
+      if (view.getUint32(offset, true) === 0x06054b50) endRecord = offset;
+    }
+    if (endRecord < 0) throw new Error("Invalid ZIP archive.");
+    const entryCount = view.getUint16(endRecord + 10, true);
+    let cursor = view.getUint32(endRecord + 16, true);
+    if (entryCount < 1 || entryCount > MAX_FILES + 1 || cursor >= buffer.length) {
+      throw new Error("ZIP archive has invalid directory metadata or too many entries.");
+    }
+    let expandedTotal = 0;
+    for (let i = 0; i < entryCount; i++) {
+      if (cursor + 46 > buffer.length || view.getUint32(cursor, true) !== 0x02014b50) throw new Error("Invalid ZIP central directory.");
+      const compressed = view.getUint32(cursor + 20, true);
+      const expanded = view.getUint32(cursor + 24, true);
+      const nameLength = view.getUint16(cursor + 28, true);
+      const extraLength = view.getUint16(cursor + 30, true);
+      const commentLength = view.getUint16(cursor + 32, true);
+      if (expanded > MAX_SINGLE_FILE_BYTES) throw new Error("ZIP contains a file larger than 5 MB.");
+      expandedTotal += expanded;
+      if (expandedTotal > MAX_TOTAL_FILE_BYTES) throw new Error("ZIP expands beyond the 20 MB import limit.");
+      if (compressed > 0 && expanded / compressed > 200) throw new Error("ZIP compression ratio is too high.");
+      cursor += 46 + nameLength + extraLength + commentLength;
+      if (cursor > buffer.length) throw new Error("Invalid ZIP directory entry.");
+    }
     const archive = unzipSync(buffer);
     const metaBytes = archive["droidlab-project.json"];
     if (!metaBytes) throw new Error("ZIP does not contain droidlab-project.json metadata.");
