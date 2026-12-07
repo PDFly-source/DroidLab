@@ -6,7 +6,7 @@ import {
   Settings2, ShieldCheck, Smartphone, Sparkles, TerminalSquare, Trash2, X,
   Save, FilePlus2, Download, AlertTriangle
 } from "lucide-react";
-import { createNativeProject, deleteProject, exportProject, listProjects, saveProject, type DroidProject } from "./lib/projectStore";
+import { createNativeProject, deleteProject, exportProject, importProjectFile, listProjects, saveProject, type DroidProject } from "./lib/projectStore";
 
 const navigation = [
   { label: "Workspace", items: [{ label: "Overview", icon: LayoutDashboard }, { label: "My Projects", icon: FolderGit2 }, { label: "Create App", icon: Plus }] },
@@ -29,6 +29,7 @@ function App() {
   const [toast, setToast] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [importing, setImporting] = useState(false);
 
   const selectedProject = projects.find(p => p.id === selectedId);
   const selectedFile = selectedProject?.files.find(f => f.path === selectedPath);
@@ -137,7 +138,7 @@ function App() {
           <section className="welcome-row"><div><div className="eyebrow"><FolderGit2 size={13}/> PROJECT LIBRARY</div><h1>My <span>Projects.</span></h1><p>Native Android workspaces stored on this device.</p></div><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></section>
           <div className="project-tools library-search"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects"/></label></div>
           <ProjectList projects={filtered} loading={loading} openProject={openProject} removeProject={removeProject} downloadProject={downloadProject}/>
-        </> : <section className="placeholder-page"><div className="modal-symbol"><Blocks size={24}/></div><div className="eyebrow">DROIDLAB MODULE</div><h1>{active}</h1><p>This module is planned for a later development phase. Your current projects and local files remain available in My Projects.</p><button className="outline-btn" onClick={() => setActive("My Projects")}>Open My Projects <ArrowRight size={15}/></button></section>}
+        </> : <section className="placeholder-page"><div className="modal-symbol"><Blocks size={24}/></div><div className="eyebrow">DROIDLAB MODULE</div><h1>{active}</h1><p>This module is not connected yet. Your current projects and local files remain available in My Projects.</p><button className="outline-btn" onClick={() => setActive("My Projects")}>Open My Projects <ArrowRight size={15}/></button></section>}
         <section className="bottom-grid"><div className="quick-card"><div className="quick-icon"><Blocks size={19}/></div><div><h3>Native project templates</h3><p>Create Kotlin or Java Android starter projects with Gradle and Manifest files.</p><button onClick={() => setShowCreate(true)}>Create a project <ArrowRight size={14}/></button></div></div><div className="quick-card"><div className="quick-icon purple"><Activity size={19}/></div><div><h3>Remote build pipeline</h3><p>GitHub Actions Android SDK build integration is the next milestone.</p><button onClick={() => setActive("Build Center")}>View Build Center <ArrowRight size={14}/></button></div></div></section>
         <footer><span>© 2026 DroidLab</span><span>Build native. Build anywhere.</span><span><i/> Project engine foundation</span></footer>
       </div>
