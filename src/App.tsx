@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, Bell, Blocks, Box, Braces,
   CheckCircle2, ChevronDown, CircleHelp, Clock3, Code2, Cpu, FileCode2,
@@ -107,7 +107,26 @@ function App() {
 
   async function downloadProject(project: DroidProject) {
     await exportProject(project);
-    notify("Project JSON backup exported.");
+    notify("Project ZIP archive exported.");
+  }
+
+  async function importProject(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setImporting(true);
+    try {
+      const project = await importProjectFile(file);
+      setProjects(await listProjects());
+      setSelectedId(project.id);
+      setSelectedPath(project.files[0]?.path ?? "");
+      setEditorText(project.files[0]?.content ?? "");
+      setDirty(false);
+      setActive("Code Editor");
+      notify("Project imported and saved locally.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Project import failed.");
+    } finally { setImporting(false); }
   }
 
   const isEditor = active === "Code Editor" && !!selectedProject;
@@ -129,13 +148,13 @@ function App() {
           <div className="editor-layout"><aside className="file-explorer"><div className="explorer-head"><span>PROJECT FILES</span><span>{selectedProject.files.length} files</span></div>{selectedProject.files.map(file => <button key={file.path} className={`file-item ${selectedPath === file.path ? "file-active" : ""}`} onClick={() => openFile(file.path)}><FileCode2 size={14}/><span>{file.path.split("/").pop()}</span></button>)}</aside><section className="code-panel"><div className="code-tab"><FileCode2 size={14}/><span>{selectedPath.split("/").pop()}</span><span className="code-language">{selectedFile?.language}</span></div><textarea className="code-editor" spellCheck={false} value={editorText} onChange={e => { setEditorText(e.target.value); setDirty(true); }} aria-label="Source code editor" /> <div className="editor-status"><span>{selectedPath}</span><span>UTF-8 · {editorText.split("\n").length} lines</span></div></section></div>
           <div className="editor-note"><ShieldCheck size={15}/> Your code is stored locally in this browser. Cloud sync and Android compilation will be connected in later phases.</div>
         </section> : active === "Overview" ? <>
-          <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={13}/> YOUR ANDROID WORKSPACE</div><h1>Build something <span>remarkable.</span></h1><p>Your native Android development studio, ready wherever you are.</p></div><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></section>
+          <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={13}/> YOUR ANDROID WORKSPACE</div><h1>Build something <span>remarkable.</span></h1><p>Your native Android development studio, ready wherever you are.</p></div><div className="project-tools"><label className="outline-btn import-btn"><ArrowDownToLine size={15}/>{importing ? "Importing…" : "Import"}<input type="file" accept=".zip,.json" onChange={importProject} hidden /></label><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></div></section>
           <section className="hero-panel"><div className="hero-copy"><div className="hero-tag"><span/> MOBILE DEVELOPMENT, REIMAGINED</div><h2>Your ideas.<br/>Native Android power.</h2><p>Write Kotlin or Java, edit native project files, and prepare real APK and AAB builds from your phone.</p><button className="hero-btn" onClick={() => setShowCreate(true)}>Create a native app <ArrowRight size={16}/></button><div className="hero-foot"><ShieldCheck size={14}/> Local-first projects <span>·</span> Free-tier build pipeline</div></div><div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="phone-card"><div className="phone-speaker"/><div className="phone-screen"><div className="app-mini-icon"><Code2 size={25}/></div><b>Native by design.</b><span>Built with DroidLab</span><div className="mini-bars"><i/><i/><i/></div></div></div><div className="floating-chip chip-code"><Code2 size={15}/> Kotlin</div><div className="floating-chip chip-build"><CheckCircle2 size={15}/> Project ready</div><div className="hero-glow"/></div></section>
           <section className="section-heading"><div><h3>Workspace overview</h3><p>Your development activity at a glance.</p></div><button className="text-btn" onClick={() => setActive("My Projects")}>View all projects <ArrowRight size={15}/></button></section>
           <div className="stats-grid"><div className="stat-card"><div className="stat-top"><span>Projects</span><FolderGit2 size={17}/></div><strong>{projects.length.toString().padStart(2, "0")}</strong><small>Saved on this device</small></div><div className="stat-card"><div className="stat-top"><span>Native templates</span><FileCode2 size={17}/></div><strong>02</strong><small>Kotlin and Java starter</small></div><div className="stat-card"><div className="stat-top"><span>Builds completed</span><Clock3 size={17}/></div><strong>—</strong><small>Android CI not connected yet</small></div><div className="stat-card"><div className="stat-top"><span>Storage</span><HardDrive size={17}/></div><strong>Local</strong><small>IndexedDB browser storage</small></div></div>
           <section className="projects-section"><div className="section-heading project-heading"><div><h3>Recent projects</h3><p>Pick up where you left off.</p></div><div className="project-tools"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects"/></label><button className="outline-btn" onClick={() => setShowCreate(true)}><Plus size={15}/> New</button></div></div><ProjectList projects={filtered} loading={loading} openProject={openProject} removeProject={removeProject} downloadProject={downloadProject}/></section>
         </> : active === "My Projects" ? <>
-          <section className="welcome-row"><div><div className="eyebrow"><FolderGit2 size={13}/> PROJECT LIBRARY</div><h1>My <span>Projects.</span></h1><p>Native Android workspaces stored on this device.</p></div><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></section>
+          <section className="welcome-row"><div><div className="eyebrow"><FolderGit2 size={13}/> PROJECT LIBRARY</div><h1>My <span>Projects.</span></h1><p>Native Android workspaces stored on this device.</p></div><div className="project-tools"><label className="outline-btn import-btn"><ArrowDownToLine size={15}/>{importing ? "Importing…" : "Import"}<input type="file" accept=".zip,.json" onChange={importProject} hidden /></label><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></div></section>
           <div className="project-tools library-search"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects"/></label></div>
           <ProjectList projects={filtered} loading={loading} openProject={openProject} removeProject={removeProject} downloadProject={downloadProject}/>
         </> : <section className="placeholder-page"><div className="modal-symbol"><Blocks size={24}/></div><div className="eyebrow">DROIDLAB MODULE</div><h1>{active}</h1><p>This module is not connected yet. Your current projects and local files remain available in My Projects.</p><button className="outline-btn" onClick={() => setActive("My Projects")}>Open My Projects <ArrowRight size={15}/></button></section>}
