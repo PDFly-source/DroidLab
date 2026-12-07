@@ -82,7 +82,7 @@ export async function createNativeProject(name: string, language: "Kotlin" | "Ja
     createdAt: now,
     updatedAt: now,
     files: [
-      { path: "app/src/main/java/" + packageName.replace(/\\./g, "/") + "/" + mainFile, content: source, language: language.toLowerCase() },
+      { path: "app/src/main/java/" + packageName.replace(/\./g, "/") + "/" + mainFile, content: source, language: language.toLowerCase() },
       { path: "app/src/main/AndroidManifest.xml", content: `<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <application android:label="${name.trim()}" android:theme="@android:style/Theme.Material.Light.NoActionBar">\n        <activity android:name=".MainActivity" android:exported="true">\n            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n                <category android:name="android.intent.category.LAUNCHER" />\n            </intent-filter>\n        </activity>\n    </application>\n</manifest>\n`, language: "xml" },
       { path: "settings.gradle.kts", content: `pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "${name.trim()}"\ninclude(":app")\n`, language: "kotlin" },
       { path: "build.gradle.kts", content: `plugins { id("com.android.application") version "8.7.3" apply false; id("org.jetbrains.kotlin.android") version "2.0.21" apply false }\n`, language: "kotlin" },
