@@ -70,7 +70,7 @@ function validateProject(value: unknown): DroidProject {
   if (!value || typeof value !== "object") throw new Error("Invalid DroidLab project backup.");
   const input = value as Partial<DroidProject>;
   if (typeof input.name !== "string" || !input.name.trim() ||
-      typeof input.packageName !== "string" ||
+      typeof input.packageName !== "string" || !/^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$/.test(input.packageName) ||
       (input.language !== "Kotlin" && input.language !== "Java") ||
       !Array.isArray(input.files) || input.files.length < 1 || input.files.length > MAX_FILES) {
     throw new Error("Project backup is missing required fields or exceeds the file limit.");
@@ -128,7 +128,7 @@ export async function saveProject(project: DroidProject): Promise<void> {
 }
 
 export async function createNativeProject(name: string, language: "Kotlin" | "Java" = "Kotlin"): Promise<DroidProject> {
-  const safe = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 28) || "myapp";
+  const cleaned = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 28) || "myapp";\n  const safe = /^[a-z]/.test(cleaned) ? cleaned : `app${cleaned}`;
   const now = Date.now();
   const packageName = `app.droidlab.${safe}`;
   const mainFile = language === "Kotlin" ? "MainActivity.kt" : "MainActivity.java";
@@ -156,7 +156,7 @@ public class MainActivity extends AppCompatActivity {
     }
 }
 `;
-  const project: DroidProject = {
+  const xmlLabel = name.trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\'/g, "&apos;");\n  const project: DroidProject = {
     id: `dl_${crypto.randomUUID()}`,
     name: name.trim(),
     packageName,
@@ -166,7 +166,7 @@ public class MainActivity extends AppCompatActivity {
     files: [
       { path: "app/src/main/java/" + packageName.replace(/\./g, "/") + "/" + mainFile, content: source, language: language.toLowerCase() },
       { path: "app/src/main/AndroidManifest.xml", content: `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="${name.trim()}" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:label="${xmlLabel}" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -254,7 +254,7 @@ export async function importProjectFile(file: File): Promise<DroidProject> {
   let project: DroidProject;
   if (file.name.toLowerCase().endsWith(".json")) {
     const parsed = JSON.parse(strFromU8(buffer)) as { schemaVersion?: number; project?: unknown };
-    if (parsed.schemaVersion !== 1 || !parsed.project) throw new Error("Unsupported DroidLab JSON backup version.");
+    if (parsed.format !== "droidlab-json-backup" || parsed.schemaVersion !== 1 || !parsed.project) throw new Error("Unsupported DroidLab JSON backup version.");
     project = validateProject(parsed.project);
   } else if (file.name.toLowerCase().endsWith(".zip")) {
     const archive = unzipSync(buffer);
