@@ -11,7 +11,7 @@ import { dispatchGitHubWorkflow, listGitHubRepos, listGitHubRuns, listGitHubWork
 
 const navigation = [
   { label: "Workspace", items: [{ label: "Overview", icon: LayoutDashboard }, { label: "My Projects", icon: FolderGit2 }, { label: "Create App", icon: Plus }] },
-  { label: "Development", items: [{ label: "GitHub Bridge", icon: Github }, { label: "Code Editor", icon: Code2 }, { label: "Android SDK", icon: Smartphone }, { label: "Gradle Studio", icon: Braces }, { label: "Terminal", icon: TerminalSquare }] },
+  { label: "Development", items: [{ label: "GitHub Bridge", icon: Github }, { label: "Code Editor", icon: Code2 }, { label: "App Setup", icon: Smartphone }, { label: "Android SDK", icon: Smartphone }, { label: "Gradle Studio", icon: Braces }, { label: "Terminal", icon: TerminalSquare }] },
   { label: "Build & Ship", items: [{ label: "Build Center", icon: Hammer }, { label: "APK Inspector", icon: Box }, { label: "Signing Vault", icon: ShieldCheck }, { label: "Release Manager", icon: ArrowDownToLine }] }
 ];
 
@@ -210,6 +210,24 @@ function App() {
   }
 
 
+  async function persistAppSettings(project: DroidProject, patch: Partial<Pick<DroidProject, "version" | "splash">>) {
+    const version = { ...project.version, ...(patch.version ?? {}) };
+    const splash = { ...project.splash, ...(patch.splash ?? {}) };
+    const files = project.files.map(file => {
+      if (file.path === "app/build.gradle.kts" && patch.version) {
+        let content = file.content;
+        content = content.replace(/versionCode\\s*=\\s*\\d+/, `versionCode = ${version.versionCode}`);
+        content = content.replace(/versionName\\s*=\\s*"[^"]*"/, `versionName = "${version.versionName.replace(/"/g, "")}"`);
+        return { ...file, content };
+      }
+      return file;
+    });
+    const updated = { ...project, version, splash, files, updatedAt: Date.now() };
+    await saveProject(updated);
+    setProjects(current => current.map(item => item.id === project.id ? updated : item));
+    notify("App settings saved to this project.");
+  }
+
   async function connectGitHub() {
     const token = githubToken.trim();
     if (!token) { setError("Paste a GitHub fine-grained personal access token first."); return; }
@@ -327,7 +345,64 @@ function App() {
           <section className="welcome-row"><div><div className="eyebrow"><FolderGit2 size={13}/> PROJECT LIBRARY</div><h1>My <span>Projects.</span></h1><p>Native Android workspaces stored on this device.</p></div><div className="project-tools"><label className="outline-btn import-btn"><ArrowDownToLine size={15}/>{importing ? "Importing…" : "Import"}<input type="file" accept=".zip,.json" onChange={importProject} hidden /></label><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></div></section>
           <div className="project-tools library-search"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects"/></label></div>
           <ProjectList projects={filtered} loading={loading} openProject={openProject} removeProject={removeProject} downloadProject={downloadProject} downloadJsonBackup={downloadJsonBackup} renameProject={renameProject}/>
-        </> : active === "GitHub Bridge" ? <section className="github-page">
+        </> : active === "App Setup" ? <section className="github-page">
+          <div className="welcome-row"><div><div className="eyebrow"><Smartphone size={14}/> PER-APP CONFIGURATION</div><h1>App <span>Setup.</span></h1><p>Manage splash screen and independent Android version controls for each project.</p></div></div>
+          <div className="github-card">
+            <div className="github-card-title"><FolderGit2 size={19}/><div><h2>Select application</h2><p>Settings are isolated per project.</p></div></div>
+            <select className="modal-input github-select" value={selectedId} onChange={e => { const p = projects.find(item => item.id === e.target.value); setSelectedId(e.target.value); if (p) { setSelectedPath(p.files[0]?.path ?? ""); setEditorText(p.files[0]?.content ?? ""); setDirty(false); } }}>
+              <option value="">Choose a project</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name} · {project.packageName}</option>)}
+            </select>
+          </div>
+          {selectedProject ? <>
+            <div className="github-grid">
+              <div className="github-card">
+                <div className="github-card-title"><GitCommit size={19}/><div><h2>App version manager</h2><p>Version settings belong to {selectedProject.name} only.</p></div></div>
+                <label className="field-label">Version name</label>
+                <input className="modal-input" value={selectedProject.version.versionName} onChange={e => { const p = { ...selectedProject, version: { ...selectedProject.version, versionName: e.target.value } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }} placeholder="1.0.0"/>
+                <label className="field-label">Version code (Android integer)</label>
+                <input className="modal-input" type="number" min="1" step="1" value={selectedProject.version.versionCode} onChange={e => { const n = Number(e.target.value); const p = { ...selectedProject, version: { ...selectedProject.version, versionCode: Number.isSafeInteger(n) && n > 0 ? n : selectedProject.version.versionCode } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}/>
+                <label className="field-label">Release channel</label>
+                <select className="modal-input" value={selectedProject.version.releaseChannel} onChange={e => { const p = { ...selectedProject, version: { ...selectedProject.version, releaseChannel: e.target.value as DroidProject["version"]["releaseChannel"] } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}>
+                  <option value="development">Development</option><option value="internal">Internal</option><option value="beta">Beta</option><option value="production">Production</option>
+                </select>
+                <label className="field-label">Release notes / changelog</label>
+                <textarea className="modal-input" rows={3} value={selectedProject.version.changelog} onChange={e => { const p = { ...selectedProject, version: { ...selectedProject.version, changelog: e.target.value } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}/>
+                <div className="project-tools" style={{marginTop:14,flexWrap:"wrap"}}>
+                  <button className="outline-btn" onClick={() => { const [a,b,c] = selectedProject.version.versionName.split(".").map(v => Number(v) || 0); const p = { ...selectedProject, version: { ...selectedProject.version, versionName: `${a}.${b}.${c+1}` } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}>Patch +</button>
+                  <button className="outline-btn" onClick={() => { const [a,b] = selectedProject.version.versionName.split(".").map(v => Number(v) || 0); const p = { ...selectedProject, version: { ...selectedProject.version, versionName: `${a}.${b+1}.0` } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}>Minor +</button>
+                  <button className="outline-btn" onClick={() => { const [a] = selectedProject.version.versionName.split(".").map(v => Number(v) || 0); const p = { ...selectedProject, version: { ...selectedProject.version, versionName: `${a+1}.0.0` } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}>Major +</button>
+                  <button className="outline-btn" onClick={() => { const p = { ...selectedProject, version: { ...selectedProject.version, versionCode: selectedProject.version.versionCode + 1 } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}>Version code +1</button>
+                </div>
+                <button className="primary-btn" style={{marginTop:14}} onClick={() => { const v = selectedProject.version; if (!/^\\d+\\.\\d+\\.\\d+$/.test(v.versionName) || !Number.isSafeInteger(v.versionCode) || v.versionCode < 1) { setError("Use semantic version format such as 1.2.3 and a positive integer version code."); return; } void persistAppSettings(selectedProject, { version: v }); }}><Save size={15}/> Save version settings</button>
+                <div className="github-footer-note">Gradle app/build.gradle.kts versionCode and versionName are updated when you save. Version code should increase for every published release.</div>
+              </div>
+              <div className="github-card">
+                <div className="github-card-title"><Smartphone size={19}/><div><h2>Splash screen manager</h2><p>Separate from the launcher app icon.</p></div></div>
+                <label className="field-label">Splash screen</label>
+                <select className="modal-input" value={selectedProject.splash.enabled ? "enabled" : "disabled"} onChange={e => { const p = { ...selectedProject, splash: { ...selectedProject.splash, enabled: e.target.value === "enabled" } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}>
+                  <option value="enabled">Enabled</option><option value="disabled">Disabled</option>
+                </select>
+                <label className="field-label">Logo / image project path</label>
+                <input className="modal-input" value={selectedProject.splash.logoPath} onChange={e => { const p = { ...selectedProject, splash: { ...selectedProject.splash, logoPath: e.target.value } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }} placeholder="app/src/main/res/drawable/splash_logo.xml"/>
+                <label className="field-label">Background color</label>
+                <input className="modal-input" type="color" value={selectedProject.splash.backgroundColor} onChange={e => { const p = { ...selectedProject, splash: { ...selectedProject.splash, backgroundColor: e.target.value } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}/>
+                <label className="field-label">Icon background color</label>
+                <input className="modal-input" type="color" value={selectedProject.splash.iconBackgroundColor} onChange={e => { const p = { ...selectedProject, splash: { ...selectedProject.splash, iconBackgroundColor: e.target.value } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}/>
+                <label className="field-label">Theme mode</label>
+                <select className="modal-input" value={selectedProject.splash.themeMode} onChange={e => { const p = { ...selectedProject, splash: { ...selectedProject.splash, themeMode: e.target.value as DroidProject["splash"]["themeMode"] } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}>
+                  <option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option>
+                </select>
+                <label className="field-label">Android 12+ SplashScreen API</label>
+                <select className="modal-input" value={selectedProject.splash.android12Api ? "yes" : "no"} onChange={e => { const p = { ...selectedProject, splash: { ...selectedProject.splash, android12Api: e.target.value === "yes" } }; setProjects(items => items.map(item => item.id === p.id ? p : item)); }}>
+                  <option value="yes">Use platform SplashScreen API</option><option value="no">Do not configure API</option>
+                </select>
+                <div className="splash-preview" style={{background:selectedProject.splash.backgroundColor, color:selectedProject.splash.iconBackgroundColor}}><div style={{background:selectedProject.splash.iconBackgroundColor,color:selectedProject.splash.backgroundColor}}>DL</div><strong>{selectedProject.name}</strong><small>Splash preview · {selectedProject.splash.themeMode}</small></div>
+                <button className="primary-btn" style={{marginTop:14}} onClick={() => void persistAppSettings(selectedProject, { splash: selectedProject.splash })}><Save size={15}/> Save splash settings</button>
+                <div className="github-footer-note">These settings are saved in the project. Android resource/theme generation and on-device launch verification are a later build-engine step.</div>
+              </div>
+            </div>
+          </> : <div className="empty-state">Create or select a project to manage its version and splash screen.</div>}
+        </section> : active === "GitHub Bridge" ? <section className="github-page">
           <div className="welcome-row"><div><div className="eyebrow"><Github size={14}/> SOURCE CONTROL</div><h1>GitHub <span>Bridge.</span></h1><p>Connect a repository, sync a local project, and dispatch GitHub Actions workflows.</p></div><div className={`github-connection-pill ${githubUser ? "connected" : ""}`}><i/>{githubUser ? `@${githubUser.login}` : "Not connected"}</div></div>
           <div className="github-security-note"><KeyRound size={17}/><div><strong>Temporary token session</strong><span>Your token stays in page memory only. It is not saved to IndexedDB or localStorage. Disconnect or close this page to clear it.</span></div></div>
           {!githubUser ? <div className="github-card"><div className="github-card-title"><Github size={20}/><div><h2>Connect your GitHub account</h2><p>Use a fine-grained personal access token created on GitHub.</p></div></div><label className="field-label">Personal access token</label><input className="modal-input github-token-input" type="password" autoComplete="off" value={githubToken} onChange={e => setGithubToken(e.target.value)} placeholder="github_pat_••••••••••••"/><div className="github-help"><strong>Required token permissions</strong><span>Repository access: choose the repositories you want.</span><span>Contents: Read and write.</span><span>Actions: Read and write.</span><span>Metadata: Read-only (automatic).</span><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Create a fine-grained token <ExternalLink size={13}/></a></div><button className="primary-btn" disabled={githubBusy || !githubToken.trim()} onClick={connectGitHub}>{githubBusy ? <RefreshCw size={15}/> : <Github size={16}/>} Verify and connect</button></div> :
