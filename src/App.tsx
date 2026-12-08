@@ -88,7 +88,7 @@ function App() {
     if (!selectedProject) return;
     const raw = window.prompt("New file path (example: app/src/main/res/values/strings.xml)");
     if (!raw?.trim()) return;
-    const path = raw.trim().replace(/\\\\/g, "/");
+    const path = raw.trim().replace(/\\/g, "/");
     if (path.startsWith("/") || path.split("/").some(part => !part || part === "." || part === "..") || selectedProject.files.some(file => file.path === path)) {
       setError("Invalid path or a file with that path already exists.");
       return;
