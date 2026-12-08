@@ -4,13 +4,14 @@ import {
   CheckCircle2, ChevronDown, CircleHelp, Clock3, Code2, Cpu, FileCode2,
   FolderGit2, Hammer, HardDrive, LayoutDashboard, Menu, Plus, Search,
   Settings2, ShieldCheck, Smartphone, Sparkles, TerminalSquare, Trash2, X,
-  Save, FilePlus2, Download, AlertTriangle
+  Save, FilePlus2, Download, AlertTriangle, Github, RefreshCw, ExternalLink, GitCommit, Workflow, LogOut, KeyRound
 } from "lucide-react";
 import { createNativeProject, deleteProject, exportProject, exportProjectJson, importProjectFile, listProjects, saveProject, type DroidProject } from "./lib/projectStore";
+import { dispatchGitHubWorkflow, listGitHubRepos, listGitHubRuns, listGitHubWorkflows, syncProjectToGitHub, verifyGitHubToken, type GitHubRepo, type GitHubRun, type GitHubUser, type GitHubWorkflow } from "./lib/githubBridge";
 
 const navigation = [
   { label: "Workspace", items: [{ label: "Overview", icon: LayoutDashboard }, { label: "My Projects", icon: FolderGit2 }, { label: "Create App", icon: Plus }] },
-  { label: "Development", items: [{ label: "Code Editor", icon: Code2 }, { label: "Android SDK", icon: Smartphone }, { label: "Gradle Studio", icon: Braces }, { label: "Terminal", icon: TerminalSquare }] },
+  { label: "Development", items: [{ label: "GitHub Bridge", icon: Github }, { label: "Code Editor", icon: Code2 }, { label: "Android SDK", icon: Smartphone }, { label: "Gradle Studio", icon: Braces }, { label: "Terminal", icon: TerminalSquare }] },
   { label: "Build & Ship", items: [{ label: "Build Center", icon: Hammer }, { label: "APK Inspector", icon: Box }, { label: "Signing Vault", icon: ShieldCheck }, { label: "Release Manager", icon: ArrowDownToLine }] }
 ];
 
@@ -30,9 +31,22 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [importing, setImporting] = useState(false);
+  const [githubToken, setGithubToken] = useState("");
+  const [githubUser, setGithubUser] = useState<GitHubUser | null>(null);
+  const [githubRepos, setGithubRepos] = useState<GitHubRepo[]>([]);
+  const [githubRepoId, setGithubRepoId] = useState("");
+  const [githubProjectId, setGithubProjectId] = useState("");
+  const [githubWorkflows, setGithubWorkflows] = useState<GitHubWorkflow[]>([]);
+  const [githubWorkflowId, setGithubWorkflowId] = useState("");
+  const [githubRuns, setGithubRuns] = useState<GitHubRun[]>([]);
+  const [githubBusy, setGithubBusy] = useState(false);
+  const [githubMessage, setGithubMessage] = useState("");
+  const [githubSyncPath, setGithubSyncPath] = useState("");
 
   const selectedProject = projects.find(p => p.id === selectedId);
   const selectedFile = selectedProject?.files.find(f => f.path === selectedPath);
+  const selectedGitHubRepo = githubRepos.find(repo => String(repo.id) === githubRepoId);
+  const selectedGitHubProject = projects.find(project => project.id === githubProjectId);
   const filtered = useMemo(() => projects.filter(p => (p.name + p.packageName).toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
   useEffect(() => {
@@ -192,6 +206,72 @@ function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Project import failed.");
     } finally { setImporting(false); }
+  }
+
+
+  async function connectGitHub() {
+    const token = githubToken.trim();
+    if (!token) { setError("Paste a GitHub fine-grained personal access token first."); return; }
+    setGithubBusy(true); setGithubMessage("");
+    try {
+      const user = await verifyGitHubToken(token);
+      const repos = await listGitHubRepos(token);
+      setGithubUser(user); setGithubRepos(repos);
+      setGithubRepoId(repos[0] ? String(repos[0].id) : "");
+      setGithubMessage(`Connected as @${user.login}. ${repos.length} repositories with push access found.`);
+      notify("GitHub connection verified.");
+    } catch (e) { setGithubUser(null); setGithubRepos([]); setError(e instanceof Error ? e.message : "GitHub connection failed."); }
+    finally { setGithubBusy(false); }
+  }
+
+  function disconnectGitHub() {
+    setGithubToken(""); setGithubUser(null); setGithubRepos([]); setGithubRepoId("");
+    setGithubWorkflows([]); setGithubWorkflowId(""); setGithubRuns([]);
+    setGithubMessage("Disconnected. The access token was cleared from this page.");
+  }
+
+  async function refreshGitHubRepoData() {
+    if (!githubToken || !selectedGitHubRepo) return;
+    setGithubBusy(true);
+    try {
+      const [workflows, runs] = await Promise.all([listGitHubWorkflows(githubToken, selectedGitHubRepo), listGitHubRuns(githubToken, selectedGitHubRepo)]);
+      setGithubWorkflows(workflows); setGithubRuns(runs);
+      setGithubWorkflowId(workflows[0] ? String(workflows[0].id) : "");
+      setGithubMessage(`Loaded ${workflows.length} active workflows and ${runs.length} recent runs.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not load repository Actions data."); }
+    finally { setGithubBusy(false); }
+  }
+
+  async function syncSelectedProject() {
+    if (!githubToken || !selectedGitHubRepo || !selectedGitHubProject) { setError("Connect GitHub and select both a repository and a local project."); return; }
+    if (dirty && selectedGitHubProject.id === selectedId && !window.confirm("Save the currently edited file before syncing it to GitHub?")) return;
+    setGithubBusy(true); setGithubMessage("");
+    try {
+      let project = selectedGitHubProject;
+      if (dirty && selectedGitHubProject.id === selectedId) {
+        project = { ...selectedGitHubProject, updatedAt: Date.now(), files: selectedGitHubProject.files.map(file => file.path === selectedPath ? { ...file, content: editorText } : file) };
+        await saveProject(project); setProjects(await listProjects()); setDirty(false);
+      }
+      const result = await syncProjectToGitHub(githubToken, selectedGitHubRepo, project);
+      setGithubSyncPath(result.url);
+      setGithubMessage(`Synced ${project.files.length} files in one commit: ${result.commit.slice(0, 7)}`);
+      notify("Project source synced to GitHub.");
+      await refreshGitHubRepoData();
+    } catch (e) { setError(e instanceof Error ? e.message : "Project sync failed."); }
+    finally { setGithubBusy(false); }
+  }
+
+  async function runSelectedWorkflow() {
+    if (!githubToken || !selectedGitHubRepo || !githubWorkflowId) return;
+    setGithubBusy(true);
+    try {
+      const workflow = githubWorkflows.find(item => String(item.id) === githubWorkflowId);
+      if (!workflow) throw new Error("Select an active workflow.");
+      await dispatchGitHubWorkflow(githubToken, selectedGitHubRepo, workflow.id, selectedGitHubRepo.default_branch);
+      setGithubMessage(`Workflow dispatch requested: ${workflow.name}. Refresh recent runs to see its status.`);
+      notify("GitHub Actions workflow dispatched.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Workflow dispatch failed."); }
+    finally { setGithubBusy(false); }
   }
 
   useEffect(() => {
