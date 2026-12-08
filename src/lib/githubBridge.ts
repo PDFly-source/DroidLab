@@ -63,17 +63,26 @@ export async function syncProjectToGitHub(
   const owner = repo.full_name.split("/")[0];
   const repoName = repo.full_name.split("/")[1];
   if (!owner || !repoName) throw new Error("Select a valid GitHub repository.");
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(project.id)) throw new Error("Project ID is invalid for a safe GitHub folder.");
   if (!project.files.length || project.files.length > 200) throw new Error("Project file count is outside the supported sync limit.");
-  const prefix = `droidlab-projects/${project.id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  if (!repo.default_branch || repo.default_branch.length > 255) throw new Error("Repository default branch is invalid.");
+  const prefix = \`droidlab-projects/\${project.id}\`;
+  const seenPaths = new Set<string>();
   const desired = project.files.map(file => {
     const path = file.path.replace(/\\/g, "/");
-    if (!path || path.startsWith("/") || path.split("/").some(part => !part || part === "." || part === "..")) {
-      throw new Error(`Unsafe project path: ${file.path}`);
+    const segments = path.split("/");
+    if (!path || path.startsWith("/") || path.includes("\0") || /^[A-Za-z]:/.test(path) ||
+        segments.some(part => !part || part === "." || part === "..") ||
+        path === "droidlab-project.json") {
+      throw new Error(\`Unsafe or reserved project path: \${file.path}\`);
     }
+    const normalizedKey = path.normalize("NFC").toLocaleLowerCase("en-US");
+    if (seenPaths.has(normalizedKey)) throw new Error(\`Duplicate project path: \${path}\`);
+    seenPaths.add(normalizedKey);
     if (new TextEncoder().encode(file.content).byteLength > 5 * 1024 * 1024) {
-      throw new Error(`File exceeds the 5 MB sync limit: ${path}`);
+      throw new Error(\`File exceeds the 5 MB sync limit: \${path}\`);
     }
-    return { path: `${prefix}/${path}`, mode: "100644", type: "blob", content: file.content };
+    return { path: \`\${prefix}/\${path}\`, mode: "100644", type: "blob", content: file.content };
   });
   const metadata = {
     path: `${prefix}/droidlab-project.json`,
