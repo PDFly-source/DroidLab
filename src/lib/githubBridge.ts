@@ -77,7 +77,7 @@ export async function syncProjectToGitHub(
     const segments = path.split("/");
     if (!path || path.startsWith("/") || path.includes("\0") || /^[A-Za-z]:/.test(path) ||
         segments.some(part => !part || part === "." || part === "..") ||
-        path === "droidlab-project.json") {
+        normalizedKey === "droidlab-project.json" || segments[0].toLowerCase() === ".git" || path.length > 2400) {
       throw new Error(\`Unsafe or reserved project path: \${file.path}\`);
     }
     const normalizedKey = path.normalize("NFC").toLocaleLowerCase("en-US");
@@ -138,6 +138,13 @@ export async function syncProjectToGitHub(
       })
     }
   );
+  const latestRef = await request<{ object: { sha: string } }>(
+    token,
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/ref/heads/${repo.default_branch.split("/").map(encodeURIComponent).join("/")}`
+  );
+  if (latestRef.object.sha !== ref.object.sha) {
+    throw new Error("Repository changed while syncing. No commit was applied; refresh the repository and retry to avoid overwriting another update.");
+  }
   await request(token, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/refs/heads/${repo.default_branch.split("/").map(encodeURIComponent).join("/")}`, {
     method: "PATCH",
     body: JSON.stringify({ sha: nextCommit.sha, force: false })
@@ -159,6 +166,8 @@ export async function listGitHubWorkflows(token: string, repo: GitHubRepo): Prom
 }
 
 export async function dispatchGitHubWorkflow(token: string, repo: GitHubRepo, workflowId: number, ref: string): Promise<void> {
+  if (!Number.isInteger(workflowId) || workflowId <= 0) throw new Error("Select a valid GitHub Actions workflow.");
+  if (!ref.trim() || ref.length > 255 || /[\\r\\n]/.test(ref)) throw new Error("Enter a valid branch or tag ref.");
   await request(token, `/repos/${repo.full_name}/actions/workflows/${workflowId}/dispatches`, {
     method: "POST",
     body: JSON.stringify({ ref })
