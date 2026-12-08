@@ -69,29 +69,31 @@ export async function syncProjectToGitHub(
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(project.id)) throw new Error("Project ID is invalid for a safe GitHub folder.");
   if (!project.files.length || project.files.length > 200) throw new Error("Project file count is outside the supported sync limit.");
   if (!repo.default_branch || repo.default_branch.length > 255) throw new Error("Repository default branch is invalid.");
-  const prefix = \`droidlab-projects/\${project.id}\`;
+  const prefix = "droidlab-projects/" + project.id;
   const seenPaths = new Set<string>();
   const normalizedPaths = new Set<string>();
   const desired = project.files.map(file => {
     const path = file.path.replace(/\\/g, "/");
     const segments = path.split("/");
+    const normalizedKey = path.normalize("NFC").toLocaleLowerCase("en-US");
     if (!path || path.startsWith("/") || path.includes("\0") || /^[A-Za-z]:/.test(path) ||
         segments.some(part => !part || part === "." || part === "..") ||
         normalizedKey === "droidlab-project.json" || segments[0].toLowerCase() === ".git" || path.length > 2400) {
-      throw new Error(\`Unsafe or reserved project path: \${file.path}\`);
+      throw new Error("Unsafe or reserved project path: " + file.path);
     }
-    const normalizedKey = path.normalize("NFC").toLocaleLowerCase("en-US");
-    if (seenPaths.has(normalizedKey)) throw new Error(\`Duplicate project path: \${path}\`);
-    seenPaths.add(normalizedKey);
+    if (seenPaths.has(normalizedKey)) throw new Error("Duplicate project path: " + path);
     for (let index = normalizedKey.indexOf("/"); index !== -1; index = normalizedKey.indexOf("/", index + 1)) {
-      if (seenPaths.has(normalizedKey.slice(0, index))) throw new Error(`File/directory path collision: ${path}`);
+      if (seenPaths.has(normalizedKey.slice(0, index))) throw new Error("File/directory path collision: " + path);
     }
-    if ([...normalizedPaths].some(existing => existing.startsWith(`${normalizedKey}/`) || normalizedKey.startsWith(`${existing}/`))) throw new Error(`File/directory path collision: ${path}`);
+    if ([...normalizedPaths].some(existing => existing.startsWith(normalizedKey + "/") || normalizedKey.startsWith(existing + "/"))) {
+      throw new Error("File/directory path collision: " + path);
+    }
+    seenPaths.add(normalizedKey);
     normalizedPaths.add(normalizedKey);
     if (new TextEncoder().encode(file.content).byteLength > 5 * 1024 * 1024) {
-      throw new Error(\`File exceeds the 5 MB sync limit: \${path}\`);
+      throw new Error("File exceeds the 5 MB sync limit: " + path);
     }
-    return { path: \`\${prefix}/\${path}\`, mode: "100644", type: "blob", content: file.content };
+    return { path: prefix + "/" + path, mode: "100644", type: "blob", content: file.content };
   });
   const metadata = {
     path: `${prefix}/droidlab-project.json`,
