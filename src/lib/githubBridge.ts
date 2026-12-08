@@ -1,0 +1,153 @@
+export type GitHubUser = { login: string; name?: string | null; avatar_url?: string };
+export type GitHubRepo = {
+  id: number;
+  name: string;
+  full_name: string;
+  private: boolean;
+  default_branch: string;
+  html_url: string;
+  permissions?: { push?: boolean; admin?: boolean };
+};
+export type GitHubWorkflow = { id: number; name: string; path: string; state: string; badge_url?: string };
+export type GitHubRun = {
+  id: number;
+  name: string;
+  display_title?: string;
+  status: string;
+  conclusion: string | null;
+  html_url: string;
+  created_at: string;
+  head_branch: string;
+};
+export type SyncResult = { commit: string; branch: string; url: string; path: string };
+
+const API = "https://api.github.com";
+
+async function request<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${API}${path}`, {
+    ...init,
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...init.headers
+    }
+  });
+  const body = await response.text();
+  let data: unknown = null;
+  try { data = body ? JSON.parse(body) : null; } catch { data = body; }
+  if (!response.ok) {
+    const message = data && typeof data === "object" && "message" in data
+      ? String((data as { message: unknown }).message)
+      : `GitHub API request failed (${response.status}).`;
+    throw new Error(`${message} [HTTP ${response.status}]`);
+  }
+  return data as T;
+}
+
+export async function verifyGitHubToken(token: string): Promise<GitHubUser> {
+  return request<GitHubUser>(token, "/user");
+}
+
+export async function listGitHubRepos(token: string): Promise<GitHubRepo[]> {
+  const repos = await request<GitHubRepo[]>(token, "/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator");
+  return repos.filter(repo => repo.permissions?.push !== false);
+}
+
+export async function syncProjectToGitHub(
+  token: string,
+  repo: GitHubRepo,
+  project: { id: string; name: string; packageName: string; language: string; updatedAt: number; files: { path: string; content: string }[] }
+): Promise<SyncResult> {
+  const owner = repo.full_name.split("/")[0];
+  const repoName = repo.full_name.split("/")[1];
+  if (!owner || !repoName) throw new Error("Select a valid GitHub repository.");
+  if (!project.files.length || project.files.length > 200) throw new Error("Project file count is outside the supported sync limit.");
+  const prefix = `droidlab-projects/${project.id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const desired = project.files.map(file => {
+    const path = file.path.replace(/\\/g, "/");
+    if (!path || path.startsWith("/") || path.split("/").some(part => !part || part === "." || part === "..")) {
+      throw new Error(`Unsafe project path: ${file.path}`);
+    }
+    if (new TextEncoder().encode(file.content).byteLength > 5 * 1024 * 1024) {
+      throw new Error(`File exceeds the 5 MB sync limit: ${path}`);
+    }
+    return { path: `${prefix}/${path}`, mode: "100644", type: "blob", content: file.content };
+  });
+  const metadata = {
+    path: `${prefix}/droidlab-project.json`,
+    mode: "100644",
+    type: "blob",
+    content: JSON.stringify({
+      format: "droidlab-project",
+      schemaVersion: 1,
+      name: project.name,
+      packageName: project.packageName,
+      language: project.language,
+      updatedAt: project.updatedAt,
+      files: project.files.map(file => file.path)
+    }, null, 2)
+  };
+  const refPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/ref/heads/${repo.default_branch.split("/").map(encodeURIComponent).join("/")}`;
+  const ref = await request<{ object: { sha: string } }>(token, refPath);
+  const commit = await request<{ tree: { sha: string } }>(token, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/commits/${ref.object.sha}`);
+  const tree = await request<{ tree: { path: string; mode: string; type: string; sha?: string }[] }>(
+    token,
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/trees/${commit.tree.sha}?recursive=1`
+  );
+  const newPaths = new Set([...desired.map(entry => entry.path), metadata.path]);
+  const removals = tree.tree
+    .filter(entry => entry.type === "blob" && entry.path.startsWith(`${prefix}/`) && !newPaths.has(entry.path))
+    .map(entry => ({ path: entry.path, mode: entry.mode, type: "blob", sha: null }));
+  const nextTree = await request<{ sha: string }>(
+    token,
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/trees`,
+    { method: "POST", body: JSON.stringify({ base_tree: commit.tree.sha, tree: [...removals, ...desired, metadata] }) }
+  );
+  const nextCommit = await request<{ sha: string }>(
+    token,
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/commits`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        message: `DroidLab: sync ${project.name}`,
+        tree: nextTree.sha,
+        parents: [ref.object.sha]
+      })
+    }
+  );
+  await request(token, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/refs/heads/${repo.default_branch.split("/").map(encodeURIComponent).join("/")}`, {
+    method: "PATCH",
+    body: JSON.stringify({ sha: nextCommit.sha, force: false })
+  });
+  return {
+    commit: nextCommit.sha,
+    branch: repo.default_branch,
+    path: prefix,
+    url: `https://github.com/${owner}/${repoName}/tree/${encodeURIComponent(repo.default_branch)}/${prefix}`
+  };
+}
+
+export async function listGitHubWorkflows(token: string, repo: GitHubRepo): Promise<GitHubWorkflow[]> {
+  const data = await request<{ workflows: GitHubWorkflow[] }>(
+    token,
+    `/repos/${repo.full_name}/actions/workflows?per_page=100`
+  );
+  return data.workflows.filter(workflow => workflow.state === "active");
+}
+
+export async function dispatchGitHubWorkflow(token: string, repo: GitHubRepo, workflowId: number, ref: string): Promise<void> {
+  await request(token, `/repos/${repo.full_name}/actions/workflows/${workflowId}/dispatches`, {
+    method: "POST",
+    body: JSON.stringify({ ref })
+  });
+}
+
+export async function listGitHubRuns(token: string, repo: GitHubRepo): Promise<GitHubRun[]> {
+  const data = await request<{ workflow_runs: GitHubRun[] }>(
+    token,
+    `/repos/${repo.full_name}/actions/runs?per_page=8`
+  );
+  return data.workflow_runs;
+}
