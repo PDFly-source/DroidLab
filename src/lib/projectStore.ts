@@ -70,7 +70,7 @@ function validateProject(value: unknown): DroidProject {
   if (!value || typeof value !== "object") throw new Error("Invalid DroidLab project backup.");
   const input = value as Partial<DroidProject>;
   if (typeof input.name !== "string" || !input.name.trim() ||
-      typeof input.packageName !== "string" || !/^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$/.test(input.packageName) ||
+      typeof input.packageName !== "string" || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(input.packageName) ||
       (input.language !== "Kotlin" && input.language !== "Java") ||
       !Array.isArray(input.files) || input.files.length < 1 || input.files.length > MAX_FILES) {
     throw new Error("Project backup is missing required fields or exceeds the file limit.");
