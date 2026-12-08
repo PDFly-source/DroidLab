@@ -51,7 +51,10 @@ export async function verifyGitHubToken(token: string): Promise<GitHubUser> {
 }
 
 export async function listGitHubRepos(token: string): Promise<GitHubRepo[]> {
-  const repos = await request<GitHubRepo[]>(token, "/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator");
+  const pages = await Promise.all([1, 2, 3].map(page =>
+    request<GitHubRepo[]>(token, `/user/repos?per_page=100&page=${page}&sort=updated&affiliation=owner,collaborator`)
+  ));
+  const repos = pages.flat();
   return repos.filter(repo => repo.permissions?.push !== false);
 }
 
