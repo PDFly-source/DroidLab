@@ -92,10 +92,13 @@ export async function syncProjectToGitHub(
   const refPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/ref/heads/${repo.default_branch.split("/").map(encodeURIComponent).join("/")}`;
   const ref = await request<{ object: { sha: string } }>(token, refPath);
   const commit = await request<{ tree: { sha: string } }>(token, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/commits/${ref.object.sha}`);
-  const tree = await request<{ tree: { path: string; mode: string; type: string; sha?: string }[] }>(
+  const tree = await request<{ truncated?: boolean; tree: { path: string; mode: string; type: string; sha?: string }[] }>(
     token,
     `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/trees/${commit.tree.sha}?recursive=1`
   );
+  if (tree.truncated) throw new Error("Repository tree is too large for a safe complete sync. Use a smaller repository or a dedicated branch.");
+  const totalBytes = desired.reduce((sum, entry) => sum + new TextEncoder().encode(entry.content).byteLength, 0);
+  if (totalBytes > 20 * 1024 * 1024) throw new Error("Project exceeds the 20 MB total source sync limit.");
   const newPaths = new Set([...desired.map(entry => entry.path), metadata.path]);
   const removals = tree.tree
     .filter(entry => entry.type === "blob" && entry.path.startsWith(`${prefix}/`) && !newPaths.has(entry.path))
