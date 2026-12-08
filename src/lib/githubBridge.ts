@@ -71,6 +71,7 @@ export async function syncProjectToGitHub(
   if (!repo.default_branch || repo.default_branch.length > 255) throw new Error("Repository default branch is invalid.");
   const prefix = \`droidlab-projects/\${project.id}\`;
   const seenPaths = new Set<string>();
+  const normalizedPaths = new Set<string>();
   const desired = project.files.map(file => {
     const path = file.path.replace(/\\/g, "/");
     const segments = path.split("/");
@@ -82,6 +83,11 @@ export async function syncProjectToGitHub(
     const normalizedKey = path.normalize("NFC").toLocaleLowerCase("en-US");
     if (seenPaths.has(normalizedKey)) throw new Error(\`Duplicate project path: \${path}\`);
     seenPaths.add(normalizedKey);
+    for (let index = normalizedKey.indexOf("/"); index !== -1; index = normalizedKey.indexOf("/", index + 1)) {
+      if (seenPaths.has(normalizedKey.slice(0, index))) throw new Error(`File/directory path collision: ${path}`);
+    }
+    if ([...normalizedPaths].some(existing => existing.startsWith(`${normalizedKey}/`))) throw new Error(`File/directory path collision: ${path}`);
+    normalizedPaths.add(normalizedKey);
     if (new TextEncoder().encode(file.content).byteLength > 5 * 1024 * 1024) {
       throw new Error(\`File exceeds the 5 MB sync limit: \${path}\`);
     }
@@ -110,7 +116,7 @@ export async function syncProjectToGitHub(
   );
   if (tree.truncated) throw new Error("Repository tree is too large for a safe complete sync. Use a smaller repository or a dedicated branch.");
   const totalBytes = desired.reduce((sum, entry) => sum + new TextEncoder().encode(entry.content).byteLength, 0);
-  if (totalBytes > 20 * 1024 * 1024) throw new Error("Project exceeds the 20 MB total source sync limit.");
+  if (totalBytes > 10 * 1024 * 1024) throw new Error("Project exceeds the 10 MB total source sync limit.");
   const newPaths = new Set([...desired.map(entry => entry.path), metadata.path]);
   const removals = tree.tree
     .filter(entry => entry.type === "blob" && entry.path.startsWith(`${prefix}/`) && !newPaths.has(entry.path))
