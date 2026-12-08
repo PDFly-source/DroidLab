@@ -86,7 +86,7 @@ export async function syncProjectToGitHub(
     for (let index = normalizedKey.indexOf("/"); index !== -1; index = normalizedKey.indexOf("/", index + 1)) {
       if (seenPaths.has(normalizedKey.slice(0, index))) throw new Error(`File/directory path collision: ${path}`);
     }
-    if ([...normalizedPaths].some(existing => existing.startsWith(`${normalizedKey}/`))) throw new Error(`File/directory path collision: ${path}`);
+    if ([...normalizedPaths].some(existing => existing.startsWith(`${normalizedKey}/`) || normalizedKey.startsWith(`${existing}/`))) throw new Error(`File/directory path collision: ${path}`);
     normalizedPaths.add(normalizedKey);
     if (new TextEncoder().encode(file.content).byteLength > 5 * 1024 * 1024) {
       throw new Error(\`File exceeds the 5 MB sync limit: \${path}\`);
