@@ -6,9 +6,9 @@ DroidLab is a mobile-first development workspace for building real native Androi
 
 ## Current status
 
-Phase 1 foundation is complete: responsive workspace dashboard, installable PWA shell, GitHub Pages deployment, and passing web CI. Phase 2 project engine is in progress: native Kotlin/Java starter generation, IndexedDB persistence, file explorer, editable source files, save, delete, and JSON backup export.
+Phase 1 foundation is complete. Phase 2 project engine is implemented and verified by passing TypeScript checks, production build, and GitHub Pages deployment: Kotlin/Java starter generation, IndexedDB persistence, file explorer/editor, add/delete files, rename/delete projects, ZIP and JSON import/export, local storage estimate, and unsaved-change protection.
 
-> The current dashboard is a foundation, not a complete Android IDE. GitHub source synchronization, Android SDK/Gradle build jobs, APK/AAB signing, ZIP import/export, and artifact management are still planned milestones and must be implemented and verified before being advertised as available.
+> DroidLab is not yet a complete Android IDE. GitHub repository synchronization, remote Android SDK/Gradle builds, APK/AAB signing, and build artifact management are not implemented yet; these belong to later phases. ZIP and JSON project import/export are implemented in Phase 2.
 
 ## Product principles
 
@@ -24,7 +24,7 @@ Phase 1 foundation is complete: responsive workspace dashboard, installable PWA 
 - React + TypeScript + Vite
 - Responsive PWA shell
 - GitHub Actions for web CI; later phases add Android SDK/JDK/Gradle build workflows
-- IndexedDB/local browser storage planned for durable local project workspaces
+- IndexedDB for durable local project workspaces (browser storage remains device/browser-specific)
 - GitHub integration planned for source synchronization and remote build dispatch
 
 ## Development
@@ -40,13 +40,13 @@ npm run build
 
 ## GitHub Pages
 
-The Vite base path is configured for the repository name `/DroidLab/`. A Pages deployment workflow will be added after the foundation CI is verified.
+The Vite base path is configured for `/DroidLab/`. GitHub Actions CI and GitHub Pages deployment are active and have passed for the current Phase 2 commit.
 
 ## Roadmap
 
 1. **Phase 1 — Foundation:** app shell, PWA baseline, responsive navigation, project workspace model, CI checks.
-2. **Phase 2 — Project engine:** native Kotlin/Java starter generation and IndexedDB project persistence are implemented; ZIP import/export, richer editor tooling and file operations remain in progress.
-3. **Phase 3 — GitHub bridge:** repository connect, safe source sync, workflow dispatch and build status.
+2. **Phase 2 — Project engine:** complete — Kotlin/Java starter generation, IndexedDB persistence, editable file workspace, file/project operations, ZIP/JSON backup import/export, and unsaved-change protection.
+3. **Phase 3 — GitHub bridge:** next — repository connect, safe source sync, workflow dispatch and build status.
 4. **Phase 4 — Android build system:** JDK, Android SDK, Gradle, debug APK and AAB pipelines.
 5. **Phase 5 — Release & security:** signing secrets, artifact verification, APK inspection and release management.
 6. **Phase 6 — Advanced studio:** diagnostics, testing, AI-assisted development and multi-project workflows.
