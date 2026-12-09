@@ -264,7 +264,8 @@ function App() {
         files[gradleIndex] = { ...files[gradleIndex], content: files[gradleIndex].content.replace(/dependencies\s*\{/, 'dependencies { implementation("androidx.core:core-splashscreen:1.0.1");') };
       }
     }
-    const releaseHistory = patch.version ? [{ versionName: version.versionName, versionCode: version.versionCode, releaseChannel: version.releaseChannel, changelog: version.changelog, createdAt: Date.now() }, ...(project.releaseHistory ?? [])].filter((item, index, all) => all.findIndex(x => x.versionName === item.versionName && x.versionCode === item.versionCode) === index).slice(0, 50) : (project.releaseHistory ?? []);\n    const updated = { ...project, version, splash, files, releaseHistory, updatedAt: Date.now() };
+    const releaseHistory = patch.version ? [{ versionName: version.versionName, versionCode: version.versionCode, releaseChannel: version.releaseChannel, changelog: version.changelog, createdAt: Date.now() }, ...(project.releaseHistory ?? [])].filter((item, index, all) => all.findIndex(x => x.versionName === item.versionName && x.versionCode === item.versionCode) === index).slice(0, 50) : (project.releaseHistory ?? []);
+    const updated = { ...project, version, splash, files, releaseHistory, updatedAt: Date.now() };
     await saveProject(updated);
     setProjects(current => current.map(item => item.id === project.id ? updated : item));
     notify("App version and generated splash resources saved.");
