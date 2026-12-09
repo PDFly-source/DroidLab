@@ -288,7 +288,7 @@ function App() {
       } else {
         files = files.filter(file => file.path !== nightStyles);
       }
-      const legacy = '<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@color/droidlab_splash_background"/><item android:gravity="center"><item android:drawable="@drawable/droidlab_splash_icon" android:gravity="center"/></item></layer-list>\n';
+      const legacy = '<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@color/droidlab_splash_background"/><item android:drawable="@drawable/droidlab_splash_icon" android:gravity="center"/></layer-list>\n';
       if (splash.enabled && !splash.android12Api) put(legacyDrawable, legacy);
       else files = files.filter(file => file.path !== legacyDrawable);
       const gradlePath = "app/build.gradle.kts";
