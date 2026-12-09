@@ -268,7 +268,7 @@ function App() {
         put(splashDrawable, defaultIcon);
       }
       const colors = '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="droidlab_splash_background">' + splash.backgroundColor + '</color></resources>\n';
-      const appParent = splash.themeMode === "light" ? "@android:style/Theme.Material.Light.NoActionBar" : "@android:style/Theme.Material.NoActionBar";
+      const appParent = splash.themeMode === "dark" ? "@android:style/Theme.Material.NoActionBar" : "@android:style/Theme.Material.Light.NoActionBar";
       const appStyle = '<style name="Theme.DroidLab.App" parent="' + appParent + '"><item name="android:windowLightStatusBar">' + (splash.themeMode === "light" ? "true" : "false") + '</item></style>';
       const enabledTheme = splash.enabled
         ? splash.android12Api
