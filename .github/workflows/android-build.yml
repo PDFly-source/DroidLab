@@ -1,0 +1,77 @@
+name: DroidLab Android Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_path:
+        description: "Repository-relative folder containing settings.gradle.kts (for example droidlab-projects/my-app)"
+        required: true
+        type: string
+      build_type:
+        description: "Build output"
+        required: true
+        type: choice
+        options:
+          - debug
+          - release
+        default: debug
+
+permissions:
+  contents: read
+
+concurrency:
+  group: droidlab-android-${{ github.ref }}-${{ inputs.project_path }}
+  cancel-in-progress: false
+
+jobs:
+  android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project source
+        uses: actions/checkout@v4
+
+      - name: Validate project folder
+        shell: bash
+        run: |
+          PROJECT_PATH="${{ inputs.project_path }}"
+          case "$PROJECT_PATH" in
+            ""|/*|*..*) echo "Invalid project_path"; exit 1 ;;
+          esac
+          test -f "$PROJECT_PATH/settings.gradle.kts" || test -f "$PROJECT_PATH/settings.gradle" || { echo "Gradle settings file not found"; exit 1; }
+          test -f "$PROJECT_PATH/app/build.gradle.kts" || test -f "$PROJECT_PATH/app/build.gradle" || { echo "Android app module build file not found"; exit 1; }
+          echo "PROJECT_PATH=$PROJECT_PATH" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build Android APK
+        if: inputs.build_type == 'debug'
+        run: gradle -p "$PROJECT_PATH" --no-daemon clean assembleDebug
+
+      - name: Build Android release APK and AAB
+        if: inputs.build_type == 'release'
+        run: gradle -p "$PROJECT_PATH" --no-daemon clean assembleRelease bundleRelease
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidlab-android-${{ inputs.build_type }}-${{ github.run_number }}
+          path: |
+            ${{ inputs.project_path }}/app/build/outputs/apk/**/*.apk
+            ${{ inputs.project_path }}/app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error
+          retention-days: 14
