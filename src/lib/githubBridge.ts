@@ -167,12 +167,12 @@ export async function listGitHubWorkflows(token: string, repo: GitHubRepo): Prom
   return data.workflows.filter(workflow => workflow.state === "active");
 }
 
-export async function dispatchGitHubWorkflow(token: string, repo: GitHubRepo, workflowId: number, ref: string): Promise<void> {
+export async function dispatchGitHubWorkflow(token: string, repo: GitHubRepo, workflowId: number, ref: string, inputs: Record<string, string> = {}): Promise<void> {
   if (!Number.isInteger(workflowId) || workflowId <= 0) throw new Error("Select a valid GitHub Actions workflow.");
   if (!ref.trim() || ref.length > 255 || /[\\r\\n]/.test(ref)) throw new Error("Enter a valid branch or tag ref.");
   await request(token, `/repos/${repo.full_name}/actions/workflows/${workflowId}/dispatches`, {
     method: "POST",
-    body: JSON.stringify({ ref })
+    body: JSON.stringify({ ref, inputs })
   });
 }
 
