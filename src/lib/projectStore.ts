@@ -14,6 +14,7 @@ export type DroidProject = {
   files: ProjectFile[];
   version: AppVersionMetadata;
   splash: SplashScreenConfig;
+  releaseHistory: AppReleaseRecord[];
 };
 
 const DB_NAME = "droidlab-workspace";
@@ -178,6 +179,7 @@ public class MainActivity extends AppCompatActivity {
     updatedAt: now,
     version: defaultVersion(),
     splash: defaultSplash(),
+    releaseHistory: [],
     files: [
       { path: "app/src/main/java/" + packageName.replace(/\./g, "/") + "/" + mainFile, content: source, language: language.toLowerCase() },
       { path: "app/src/main/AndroidManifest.xml", content: `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -223,7 +225,8 @@ export async function exportProject(project: DroidProject): Promise<void> {
     exportedAt: Date.now(),
     files: project.files.map(file => ({ path: file.path, language: file.language })),
     version: project.version,
-    splash: project.splash
+    splash: project.splash,
+    releaseHistory: project.releaseHistory
   };
   entries["droidlab-project.json"] = strToU8(JSON.stringify(metadata, null, 2));
   for (const file of project.files) {
@@ -251,6 +254,7 @@ export async function exportProjectJson(project: DroidProject): Promise<void> {
       language: project.language,
       version: project.version,
       splash: project.splash,
+      releaseHistory: project.releaseHistory,
       files: project.files.map(file => ({
         path: safeProjectFilePath(file.path),
         content: file.content,
