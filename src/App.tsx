@@ -7,6 +7,7 @@ import {
   Save, FilePlus2, Download, AlertTriangle, Github, RefreshCw, ExternalLink, GitCommit, Workflow, LogOut, KeyRound
 } from "lucide-react";
 import LibraryStudio from "./LibraryStudio";
+import DeveloperTools from "./DeveloperTools";
 import { createNativeProject, deleteProject, exportProject, exportProjectJson, importProjectFile, listProjects, saveProject, type DroidProject } from "./lib/projectStore";
 import { dispatchGitHubWorkflow, listGitHubRepos, listGitHubRuns, listGitHubWorkflows, syncProjectToGitHub, verifyGitHubToken, type GitHubRepo, type GitHubRun, type GitHubUser, type GitHubWorkflow } from "./lib/githubBridge";
 
@@ -389,7 +390,7 @@ function App() {
     finally { setGithubBusy(false); }
   }
 
-  async function runAndroidBuild() {
+  async function runAndroidBuild(task?: string) {
     const project = projects.find(item => item.id === releaseProjectId);
     if (!githubToken || !selectedGitHubRepo || !project) {
       setError("Connect GitHub, choose a repository and select a local Android project first.");
@@ -406,14 +407,48 @@ function App() {
       if (!workflow) throw new Error("The DroidLab Android Build workflow was not found in this repository. Ensure .github/workflows/android-build.yml is committed.");
       await dispatchGitHubWorkflow(githubToken, selectedGitHubRepo, workflow.id, githubRef.trim() || selectedGitHubRepo.default_branch, {
         project_path: "droidlab-projects/" + project.id,
-        build_type: androidBuildType
+        build_type: androidBuildType,
+        gradle_task: task ?? ""
       });
-      setGithubMessage("Project synced and " + androidBuildType.toUpperCase() + " Android build dispatched. Open the workflow run to inspect logs and download APK/AAB artifacts.");
+      setGithubMessage("Project synced and " + (task ? "Gradle task " + task : androidBuildType.toUpperCase() + " Android build") + " dispatched. Open the workflow run to inspect logs and download artifacts.");
       notify("Android build dispatched to GitHub Actions.");
       const runs = await listGitHubRuns(githubToken, selectedGitHubRepo);
       setGithubRuns(runs);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Android build could not be started.");
+    } finally {
+      setGithubBusy(false);
+    }
+  }
+
+  async function runGradleTask(project: DroidProject, task: string) {
+    if (!githubToken || !selectedGitHubRepo) {
+      setError("Connect GitHub and choose a repository before running a remote Gradle task.");
+      setActive("GitHub Bridge");
+      return;
+    }
+    if (!["tasks","projects","assembleDebug","assembleRelease","bundleRelease","test","lint","dependencies","clean"].includes(task)) {
+      setError("This Gradle task is not permitted.");
+      return;
+    }
+    setGithubBusy(true);
+    setGithubMessage("");
+    try {
+      await syncProjectToGitHub(githubToken, selectedGitHubRepo, project);
+      const workflows = githubWorkflows.length ? githubWorkflows : await listGitHubWorkflows(githubToken, selectedGitHubRepo);
+      const workflow = workflows.find(item => item.path.endsWith("/android-build.yml") || item.path === "android-build.yml");
+      if (!workflow) throw new Error("The Android build workflow is not available in the selected repository.");
+      await dispatchGitHubWorkflow(githubToken, selectedGitHubRepo, workflow.id, githubRef.trim() || selectedGitHubRepo.default_branch, {
+        project_path: "droidlab-projects/" + project.id,
+        build_type: task === "assembleRelease" || task === "bundleRelease" ? "release" : "debug",
+        gradle_task: task
+      });
+      setGithubMessage("Gradle task " + task + " dispatched. Check Actions logs for its output.");
+      const runs = await listGitHubRuns(githubToken, selectedGitHubRepo);
+      setGithubRuns(runs);
+      notify("Remote Gradle task dispatched.");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Gradle task dispatch failed.");
     } finally {
       setGithubBusy(false);
     }
@@ -570,7 +605,7 @@ function App() {
           <div className="welcome-row"><div><div className="eyebrow"><ArrowDownToLine size={14}/> APP RELEASES</div><h1>Release <span>Manager.</span></h1><p>Per-app release versions, channels and changelog snapshots.</p></div></div>
           <div className="github-card"><label className="field-label">Select Android app</label><select className="modal-input github-select" value={releaseProjectId} onChange={e=>setReleaseProjectId(e.target.value)}><option value="">Select project</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name} · v{project.version.versionName} ({project.version.versionCode})</option>)}</select></div>
           {projects.find(project=>project.id===releaseProjectId) ? <div className="github-card"><h2>Release history</h2>{(projects.find(project=>project.id===releaseProjectId)?.releaseHistory??[]).length ? projects.find(project=>project.id===releaseProjectId)!.releaseHistory.map(record=><div className="release-history-row" key={record.versionCode+"-"+record.versionName}><div><b>v{record.versionName} · code {record.versionCode}</b><small>{record.releaseChannel} · {new Date(record.createdAt).toLocaleString()}</small><small>{record.changelog}</small></div><span>Saved</span></div>) : <div className="empty-state compact-empty">No release snapshots yet. Update and save this app's version in App Setup.</div>}<button className="primary-btn" onClick={()=>{setActive("App Setup");setSelectedId(releaseProjectId);}}>Manage app version <ArrowRight size={15}/></button><button className="outline-btn" onClick={()=>{setActive("Build Center");setAndroidBuildType("release");}}>Prepare release build <Hammer size={15}/></button></div> : <div className="empty-state">Select an app to view its version history.</div>}
-        </section> : <section className="placeholder-page"><div className="modal-symbol"><Blocks size={24}/></div><div className="eyebrow">DROIDLAB MODULE</div><h1>{active}</h1><p>This module is not connected yet. Your current projects and local files remain available in My Projects.</p><button className="outline-btn" onClick={() => setActive("My Projects")}>Open My Projects <ArrowRight size={15}/></button></section>}
+        </section> : <DeveloperTools module={active} selectedProject={selectedProject ?? projects.find(project => project.id === releaseProjectId)} onProjectUpdated={updated => { setProjects(items => items.map(item => item.id === updated.id ? updated : item)); if (selectedId === updated.id) { setSelectedId(updated.id); } }} onRunTask={runGradleTask} notify={notify}/>}
         <section className="bottom-grid"><div className="quick-card"><div className="quick-icon"><Blocks size={19}/></div><div><h3>Native project templates</h3><p>Create Kotlin or Java Android starter projects with Gradle and Manifest files.</p><button onClick={() => setShowCreate(true)}>Create a project <ArrowRight size={14}/></button></div></div><div className="quick-card"><div className="quick-icon purple"><Activity size={19}/></div><div><h3>Remote build pipeline</h3><p>GitHub Actions Android SDK build integration is the next milestone.</p><button onClick={() => setActive("Build Center")}>View Build Center <ArrowRight size={14}/></button></div></div></section>
         <footer><span>© 2026 DroidLab</span><span>Build native. Build anywhere.</span><span><i/> Project engine foundation</span></footer>
       </div>
