@@ -107,7 +107,8 @@ function validateProject(value: unknown): DroidProject {
     updatedAt: now,
     files,
     version: { ...defaultVersion(), ...((input as Partial<DroidProject>).version ?? {}) },
-    splash: { ...defaultSplash(), ...((input as Partial<DroidProject>).splash ?? {}) },\n    releaseHistory: Array.isArray((input as Partial<DroidProject>).releaseHistory) ? (input as Partial<DroidProject>).releaseHistory! : []
+    splash: { ...defaultSplash(), ...((input as Partial<DroidProject>).splash ?? {}) },
+    releaseHistory: Array.isArray((input as Partial<DroidProject>).releaseHistory) ? (input as Partial<DroidProject>).releaseHistory! : []
   };
 }
 
