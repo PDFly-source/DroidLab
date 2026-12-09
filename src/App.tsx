@@ -264,7 +264,7 @@ function App() {
         files[gradleIndex] = { ...files[gradleIndex], content: files[gradleIndex].content.replace(/dependencies\s*\{/, 'dependencies { implementation("androidx.core:core-splashscreen:1.0.1");') };
       }
     }
-    const updated = { ...project, version, splash, files, updatedAt: Date.now() };
+    const releaseHistory = patch.version ? [{ versionName: version.versionName, versionCode: version.versionCode, releaseChannel: version.releaseChannel, changelog: version.changelog, createdAt: Date.now() }, ...(project.releaseHistory ?? [])].filter((item, index, all) => all.findIndex(x => x.versionName === item.versionName && x.versionCode === item.versionCode) === index).slice(0, 50) : (project.releaseHistory ?? []);\n    const updated = { ...project, version, splash, files, releaseHistory, updatedAt: Date.now() };
     await saveProject(updated);
     setProjects(current => current.map(item => item.id === project.id ? updated : item));
     notify("App version and generated splash resources saved.");
@@ -417,6 +417,7 @@ function App() {
                 </div>
                 <button className="primary-btn" style={{marginTop:14}} onClick={() => { const v = selectedProject.version; if (!/^\\d+\\.\\d+\\.\\d+$/.test(v.versionName) || !Number.isSafeInteger(v.versionCode) || v.versionCode < 1) { setError("Use semantic version format such as 1.2.3 and a positive integer version code."); return; } void persistAppSettings(selectedProject, { version: v }); }}><Save size={15}/> Save version settings</button>
                 <div className="github-footer-note">Gradle app/build.gradle.kts versionCode and versionName are updated when you save. Version code should increase for every published release.</div>
+                <div className="release-history"><strong>Version history</strong>{(selectedProject.releaseHistory ?? []).length ? selectedProject.releaseHistory.map((item,index)=><div className="release-history-row" key={item.versionCode+"-"+item.versionName}><div><b>v{item.versionName} · {item.versionCode}</b><small>{item.releaseChannel} · {new Date(item.createdAt).toLocaleString()}</small>{item.changelog&&<small>{item.changelog}</small>}</div>{index===0&&<span>Latest</span>}</div>) : <small>No saved release versions yet. Saving version settings records a snapshot.</small>}</div>
               </div>
               <div className="github-card">
                 <div className="github-card-title"><Smartphone size={19}/><div><h2>Splash screen manager</h2><p>Separate from the launcher app icon.</p></div></div>
