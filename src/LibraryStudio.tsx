@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Activity, ArrowUpRight, Check, Code2, Copy, Download, ExternalLink, FilePlus2, Image, Layers3, Package, Plus, Search, ShieldAlert, Smartphone, Sparkles, Trash2 } from "lucide-react";
+import { Activity, Check, Copy, Download, ExternalLink, Image, Layers3, Plus, Search, ShieldAlert, Smartphone, Trash2 } from "lucide-react";
 
 type ApiItem = { id: string; name: string; category: string; description: string; docs: string; example: string };
 type DependencyItem = { id: string; name: string; coordinate: string; purpose: string; version: string };
@@ -26,7 +26,6 @@ const dependencies: DependencyItem[] = [
  {id:"coil",name:"Coil",coordinate:"io.coil-kt:coil",version:"2.7.0",purpose:"Image loading for Android"}
 ];
 const iconNames = ["Activity","Airplay","AlarmClock","AlertCircle","ArrowRight","AtSign","Award","Bell","Bookmark","Briefcase","Calendar","Camera","Check","ChevronDown","CircleUser","Cloud","Code","Compass","CreditCard","Download","Edit","File","FileCode","Flame","Folder","Gift","Globe","Heart","Home","Image","Info","Layers","Lightbulb","Link","List","Lock","Mail","MapPin","Menu","MessageCircle","Mic","Moon","Music","Package","Palette","Phone","Play","Plus","Search","Send","Settings","Shield","ShoppingBag","Sparkles","Star","Sun","Terminal","Trash","Upload","User","Video","Wallet","Wifi","Wrench"];
-const iconDescriptions = ["General","Media","Status","Navigation","Productivity","Communication","Commerce","System"];
 function readCustomApis(): ApiItem[] { try { const value = JSON.parse(localStorage.getItem("droidlab-custom-apis") || "[]"); return Array.isArray(value) ? value : []; } catch { return []; } }
 function readCustomDeps(): DependencyItem[] { try { const value = JSON.parse(localStorage.getItem("droidlab-custom-deps") || "[]"); return Array.isArray(value) ? value : []; } catch { return []; } }
 
@@ -43,7 +42,6 @@ export default function LibraryStudio({ module }: { module: string }) {
  const [depName,setDepName] = useState("");
  const [depCoordinate,setDepCoordinate] = useState("");
  const [depVersion,setDepVersion] = useState("");
- const [sdkTab,setSdkTab] = useState("Recommended");
  const apis = [...apiDefaults,...customApis];
  const deps = [...dependencies,...customDeps];
  const filteredApis = useMemo(()=>apis.filter(a=>(a.name+" "+a.category+" "+a.description).toLowerCase().includes(query.toLowerCase()) && (category==="All"||a.category===category)),[apis,query,category]);
