@@ -3,6 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 export type ProjectFile = { path: string; content: string; language: string };
 export type AppVersionMetadata = { versionName: string; versionCode: number; releaseChannel: "development" | "internal" | "beta" | "production"; changelog: string };
 export type SplashScreenConfig = { enabled: boolean; logoPath: string; backgroundColor: string; iconBackgroundColor: string; themeMode: "system" | "light" | "dark"; android12Api: boolean };
+export type AppReleaseRecord = { versionName: string; versionCode: number; releaseChannel: "development" | "internal" | "beta" | "production"; changelog: string; createdAt: number };
 export type DroidProject = {
   id: string;
   name: string;
@@ -106,7 +107,7 @@ function validateProject(value: unknown): DroidProject {
     updatedAt: now,
     files,
     version: { ...defaultVersion(), ...((input as Partial<DroidProject>).version ?? {}) },
-    splash: { ...defaultSplash(), ...((input as Partial<DroidProject>).splash ?? {}) }
+    splash: { ...defaultSplash(), ...((input as Partial<DroidProject>).splash ?? {}) },\n    releaseHistory: Array.isArray((input as Partial<DroidProject>).releaseHistory) ? (input as Partial<DroidProject>).releaseHistory! : []
   };
 }
 
@@ -119,7 +120,7 @@ export async function listProjects(): Promise<DroidProject[]> {
       request.onsuccess = () => resolve(request.result ?? []);
       request.onerror = () => reject(request.error);
     });
-    return result.map(project => ({ ...project, version: { ...defaultVersion(), ...project.version }, splash: { ...defaultSplash(), ...project.splash } })).sort((a, b) => b.updatedAt - a.updatedAt);
+    return result.map(project => ({ ...project, version: { ...defaultVersion(), ...project.version }, splash: { ...defaultSplash(), ...project.splash }, releaseHistory: Array.isArray(project.releaseHistory) ? project.releaseHistory : [] })).sort((a, b) => b.updatedAt - a.updatedAt);
   } finally {
     db.close();
   }
@@ -306,7 +307,7 @@ export async function importProjectFile(file: File): Promise<DroidProject> {
     if (!metaBytes) throw new Error("ZIP does not contain droidlab-project.json metadata.");
     const meta = JSON.parse(strFromU8(metaBytes)) as {
       format?: string; schemaVersion?: number; name?: string; packageName?: string;
-      language?: "Kotlin" | "Java"; version?: AppVersionMetadata; splash?: SplashScreenConfig; files?: Array<{ path: string; language?: string }>;
+      language?: "Kotlin" | "Java"; version?: AppVersionMetadata; splash?: SplashScreenConfig; releaseHistory?: AppReleaseRecord[]; files?: Array<{ path: string; language?: string }>;
     };
     if (meta.format !== "droidlab-project" || meta.schemaVersion !== 1 ||
         !meta.name || !meta.packageName || !Array.isArray(meta.files)) {
@@ -325,7 +326,7 @@ export async function importProjectFile(file: File): Promise<DroidProject> {
     });
     project = validateProject({
       name: meta.name, packageName: meta.packageName,
-      language: meta.language === "Java" ? "Java" : "Kotlin", version: meta.version, splash: meta.splash, files
+      language: meta.language === "Java" ? "Java" : "Kotlin", version: meta.version, splash: meta.splash, releaseHistory: meta.releaseHistory, files
     });
   } else {
     throw new Error("Choose a DroidLab .zip or .droidlab.json backup file.");
