@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import {
-  Activity, ArrowDownToLine, ArrowLeft, ArrowRight, Bell, Blocks, Box, Braces,
+  Activity, ArrowDownToLine, Image, Package, ArrowLeft, ArrowRight, Bell, Blocks, Box, Braces,
   CheckCircle2, ChevronDown, CircleHelp, Clock3, Code2, Cpu, FileCode2,
   FolderGit2, Hammer, HardDrive, LayoutDashboard, Menu, Plus, Search,
   Settings2, ShieldCheck, Smartphone, Sparkles, TerminalSquare, Trash2, X,
   Save, FilePlus2, Download, AlertTriangle, Github, RefreshCw, ExternalLink, GitCommit, Workflow, LogOut, KeyRound
 } from "lucide-react";
+import LibraryStudio from "./LibraryStudio";
 import { createNativeProject, deleteProject, exportProject, exportProjectJson, importProjectFile, listProjects, saveProject, type DroidProject } from "./lib/projectStore";
 import { dispatchGitHubWorkflow, listGitHubRepos, listGitHubRuns, listGitHubWorkflows, syncProjectToGitHub, verifyGitHubToken, type GitHubRepo, type GitHubRun, type GitHubUser, type GitHubWorkflow } from "./lib/githubBridge";
 
 const navigation = [
   { label: "Workspace", items: [{ label: "Overview", icon: LayoutDashboard }, { label: "My Projects", icon: FolderGit2 }, { label: "Create App", icon: Plus }] },
-  { label: "Development", items: [{ label: "GitHub Bridge", icon: Github }, { label: "Code Editor", icon: Code2 }, { label: "App Setup", icon: Smartphone }, { label: "Android SDK", icon: Smartphone }, { label: "Gradle Studio", icon: Braces }, { label: "Terminal", icon: TerminalSquare }] },
+  { label: "Development", items: [{ label: "GitHub Bridge", icon: Github }, { label: "Code Editor", icon: Code2 }, { label: "App Setup", icon: Smartphone }, { label: "Icon Library", icon: Image }, { label: "API Library", icon: Blocks }, { label: "Dependency Manager", icon: Package }, { label: "Android SDK", icon: Smartphone }, { label: "Gradle Studio", icon: Braces }, { label: "Terminal", icon: TerminalSquare }] },
   { label: "Build & Ship", items: [{ label: "Build Center", icon: Hammer }, { label: "APK Inspector", icon: Box }, { label: "Signing Vault", icon: ShieldCheck }, { label: "Release Manager", icon: ArrowDownToLine }] }
 ];
 
@@ -345,7 +346,7 @@ function App() {
           <section className="welcome-row"><div><div className="eyebrow"><FolderGit2 size={13}/> PROJECT LIBRARY</div><h1>My <span>Projects.</span></h1><p>Native Android workspaces stored on this device.</p></div><div className="project-tools"><label className="outline-btn import-btn"><ArrowDownToLine size={15}/>{importing ? "Importing…" : "Import"}<input type="file" accept=".zip,.json" onChange={importProject} hidden /></label><button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> New project</button></div></section>
           <div className="project-tools library-search"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects"/></label></div>
           <ProjectList projects={filtered} loading={loading} openProject={openProject} removeProject={removeProject} downloadProject={downloadProject} downloadJsonBackup={downloadJsonBackup} renameProject={renameProject}/>
-        </> : active === "App Setup" ? <section className="github-page">
+        </> : ["Icon Library", "API Library", "Dependency Manager", "Android SDK"].includes(active) ? <LibraryStudio module={active} /> : active === "App Setup" ? <section className="github-page">
           <div className="welcome-row"><div><div className="eyebrow"><Smartphone size={14}/> PER-APP CONFIGURATION</div><h1>App <span>Setup.</span></h1><p>Manage splash screen and independent Android version controls for each project.</p></div></div>
           <div className="github-card">
             <div className="github-card-title"><FolderGit2 size={19}/><div><h2>Select application</h2><p>Settings are isolated per project.</p></div></div>
