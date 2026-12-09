@@ -214,7 +214,7 @@ function App() {
   async function persistAppSettings(project: DroidProject, patch: Partial<Pick<DroidProject, "version" | "splash">>) {
     const version = { ...project.version, ...(patch.version ?? {}) };
     const splash = { ...project.splash, ...(patch.splash ?? {}) };
-    if (!/^\\d+\\.\\d+\\.\\d+$/.test(version.versionName) || !Number.isSafeInteger(version.versionCode) || version.versionCode < 1) {
+    if (!/^\d+\.\d+\.\d+$/.test(version.versionName) || !Number.isSafeInteger(version.versionCode) || version.versionCode < 1) {
       throw new Error("Use versionName such as 1.2.3 and a positive integer versionCode.");
     }
     let files = [...project.files];
@@ -226,44 +226,48 @@ function App() {
     files = files.map(file => {
       if (file.path === "app/build.gradle.kts" && patch.version) {
         let content = file.content;
-        content = content.replace(/versionCode\\s*=\\s*\\d+/, `versionCode = ${version.versionCode}`);
-        content = content.replace(/versionName\\s*=\\s*"[^"]*"/, `versionName = "${version.versionName}"`);
+        content = content.replace(/versionCode\s*=\s*\d+/, "versionCode = " + version.versionCode);
+        content = content.replace(/versionName\s*=\s*"[^"]*"/, 'versionName = "' + version.versionName + '"');
         return { ...file, content };
       }
       if (file.path === "app/src/main/AndroidManifest.xml" && patch.splash) {
-        const theme = splash.enabled ? "@style/Theme.DroidLab.Splash" : "@android:style/Theme.Material.Light.NoActionBar";
-        return { ...file, content: file.content.replace(/android:theme="[^"]*"/, `android:theme="${theme}"`) };
+        const theme = splash.enabled ? "@style/Theme.DroidLab.Splash" : "@style/Theme.DroidLab.App";
+        return { ...file, content: file.content.replace(/android:theme="[^"]*"/, 'android:theme="' + theme + '"') };
       }
       if (patch.splash && file.path.endsWith("MainActivity.kt") && !file.content.includes("installSplashScreen()")) {
-        let content = file.content.replace(/import android.os.Bundle/, "import android.os.Bundle\\nimport androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen");
-        content = content.replace(/override fun onCreate\\(savedInstanceState: Bundle\\?\\) \\{\\s*super.onCreate/, "override fun onCreate(savedInstanceState: Bundle?) {\\n        installSplashScreen()\\n        super.onCreate");
+        let content = file.content.replace("import android.os.Bundle", "import android.os.Bundle\nimport androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen");
+        content = content.replace("        super.onCreate(savedInstanceState)", "        installSplashScreen()\n        super.onCreate(savedInstanceState)");
         return { ...file, content };
       }
-      if (patch.splash && file.path.endsWith("MainActivity.java") && !file.content.includes("installSplashScreen(this)")) {
-        let content = file.content.replace(/import android.os.Bundle;/, "import android.os.Bundle;\\nimport androidx.core.splashscreen.SplashScreen;");
-        content = content.replace(/protected void onCreate\\(Bundle savedInstanceState\\) \\{\\s*super.onCreate/, "protected void onCreate(Bundle savedInstanceState) {\\n        SplashScreen.installSplashScreen(this);\\n        super.onCreate");
+      if (patch.splash && file.path.endsWith("MainActivity.java") && !file.content.includes("SplashScreen.installSplashScreen(this)")) {
+        let content = file.content.replace("import android.os.Bundle;", "import android.os.Bundle;\nimport androidx.core.splashscreen.SplashScreen;");
+        content = content.replace("        super.onCreate(savedInstanceState);", "        SplashScreen.installSplashScreen(this);\n        super.onCreate(savedInstanceState);");
         return { ...file, content };
       }
       return file;
     });
     if (patch.splash) {
-      const bg = splash.backgroundColor;
-      const colors = `<?xml version="1.0" encoding="utf-8"?>\\n<resources><color name="droidlab_splash_background">${bg}</color></resources>\\n`;
-      const styles = splash.enabled
-        ? `<?xml version="1.0" encoding="utf-8"?>\\n<resources><style name="Theme.DroidLab.Splash" parent="Theme.SplashScreen"><item name="windowSplashScreenBackground">@color/droidlab_splash_background</item><item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item><item name="postSplashScreenTheme">@android:style/Theme.Material.Light.NoActionBar</item></style></resources>\\n`
-        : `<?xml version="1.0" encoding="utf-8"?>\\n<resources><style name="Theme.DroidLab.Splash" parent="@android:style/Theme.Material.Light.NoActionBar"/></resources>\\n`;
+      const colors = '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="droidlab_splash_background">' + splash.backgroundColor + '</color></resources>\n';
+      const styles = '<?xml version="1.0" encoding="utf-8"?>\n<resources>' +
+        '<style name="Theme.DroidLab.App" parent="@android:style/Theme.Material.Light.NoActionBar"/>' +
+        (splash.enabled
+          ? '<style name="Theme.DroidLab.Splash" parent="Theme.SplashScreen"><item name="windowSplashScreenBackground">@color/droidlab_splash_background</item><item name="windowSplashScreenAnimatedIcon">@drawable/droidlab_splash_icon</item><item name="postSplashScreenTheme">@style/Theme.DroidLab.App</item></style>'
+          : '<style name="Theme.DroidLab.Splash" parent="@style/Theme.DroidLab.App"/>') +
+        '</resources>\n';
+      const icon = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="' + splash.iconBackgroundColor + '" android:pathData="M0,0h108v108h-108z"/><path android:fillColor="' + splash.backgroundColor + '" android:pathData="M25,25h58v58h-58z"/></vector>\n';
       put("app/src/main/res/values/droidlab_splash.xml", colors);
       put("app/src/main/res/values/droidlab_splash_styles.xml", styles);
+      put("app/src/main/res/drawable/droidlab_splash_icon.xml", icon);
       const gradlePath = "app/build.gradle.kts";
       const gradleIndex = files.findIndex(file => file.path === gradlePath);
       if (gradleIndex >= 0 && !files[gradleIndex].content.includes("androidx.core:core-splashscreen")) {
-        files[gradleIndex] = { ...files[gradleIndex], content: files[gradleIndex].content.replace(/dependencies\\s*\\{/, 'dependencies { implementation("androidx.core:core-splashscreen:1.0.1");') };
+        files[gradleIndex] = { ...files[gradleIndex], content: files[gradleIndex].content.replace(/dependencies\s*\{/, 'dependencies { implementation("androidx.core:core-splashscreen:1.0.1");') };
       }
     }
     const updated = { ...project, version, splash, files, updatedAt: Date.now() };
     await saveProject(updated);
     setProjects(current => current.map(item => item.id === project.id ? updated : item));
-    notify("App settings and generated Android resources saved.");
+    notify("App version and generated splash resources saved.");
   }
 
   async function connectGitHub() {
