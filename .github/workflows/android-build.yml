@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       project_path:
-        description: "Repository-relative folder containing settings.gradle.kts (for example droidlab-projects/my-app)"
+        description: "Repository-relative folder containing settings.gradle.kts"
         required: true
         type: string
       build_type:
@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: droidlab-android-${{ github.ref }}-${{ inputs.project_path }}
@@ -31,14 +32,23 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate project folder
+        id: project
         shell: bash
+        env:
+          REQUESTED_PROJECT_PATH: ${{ inputs.project_path }}
         run: |
-          PROJECT_PATH="${{ inputs.project_path }}"
+          set -euo pipefail
+          PROJECT_PATH="$REQUESTED_PROJECT_PATH"
           case "$PROJECT_PATH" in
-            ""|/*|*..*) echo "Invalid project_path"; exit 1 ;;
+            ""|/*|*..*|*\\*|*$'\n'*|*$'\r'*) echo "::error::Invalid project_path"; exit 1 ;;
           esac
-          test -f "$PROJECT_PATH/settings.gradle.kts" || test -f "$PROJECT_PATH/settings.gradle" || { echo "Gradle settings file not found"; exit 1; }
-          test -f "$PROJECT_PATH/app/build.gradle.kts" || test -f "$PROJECT_PATH/app/build.gradle" || { echo "Android app module build file not found"; exit 1; }
+          if [[ ! "$PROJECT_PATH" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::Project path contains unsupported characters"
+            exit 1
+          fi
+          test -f "$PROJECT_PATH/settings.gradle.kts" || test -f "$PROJECT_PATH/settings.gradle" || { echo "::error::Gradle settings file not found"; exit 1; }
+          test -f "$PROJECT_PATH/app/build.gradle.kts" || test -f "$PROJECT_PATH/app/build.gradle" || { echo "::error::Android app module build file not found"; exit 1; }
+          echo "project_path=$PROJECT_PATH" >> "$GITHUB_OUTPUT"
           echo "PROJECT_PATH=$PROJECT_PATH" >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
@@ -58,20 +68,67 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build Android APK
+      - name: Record build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          gradle --version
+          sdkmanager --list_installed
+          mkdir -p build-reports
+          {
+            echo "Build type: ${{ inputs.build_type }}"
+            echo "Project path: $PROJECT_PATH"
+            echo "Commit: $GITHUB_SHA"
+            echo "Runner: $RUNNER_OS"
+          } > build-reports/build-info.txt
+
+      - name: Build Android debug APK
         if: inputs.build_type == 'debug'
-        run: gradle -p "$PROJECT_PATH" --no-daemon clean assembleDebug
+        run: gradle -p "$PROJECT_PATH" --no-daemon --stacktrace clean assembleDebug
 
       - name: Build Android release APK and AAB
         if: inputs.build_type == 'release'
-        run: gradle -p "$PROJECT_PATH" --no-daemon clean assembleRelease bundleRelease
+        run: gradle -p "$PROJECT_PATH" --no-daemon --stacktrace clean assembleRelease bundleRelease
 
-      - name: Upload Android artifacts
+      - name: Verify APK alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_DIR="$PROJECT_PATH/app/build/outputs/apk"
+          find "$APK_DIR" -name '*.apk' -print0 | while IFS= read -r -d '' apk; do
+            echo "Checking $apk"
+            zipalign -c -P 16 -v 4 "$apk"
+          done
+
+      - name: Record generated artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## DroidLab Android build"
+            echo "- Type: ${{ inputs.build_type }}"
+            echo "- Project: $PROJECT_PATH"
+            echo "- Commit: $GITHUB_SHA"
+            echo ""
+            echo "### Outputs"
+            find "$PROJECT_PATH/app/build/outputs" -type f \\( -name '*.apk' -o -name '*.aab' \\) -printf '- %p (%s bytes)\\n' | sort
+            echo ""
+            if [[ "${{ inputs.build_type }}" == "release" ]]; then
+              echo "Release outputs are unsigned unless signing is configured in the Android project."
+            else
+              echo "Debug APK output."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          find "$PROJECT_PATH/app/build/outputs" -type f \\( -name '*.apk' -o -name '*.aab' \\) -printf '%p (%s bytes)\\n' > build-reports/artifacts.txt
+
+      - name: Upload Android artifacts and build report
         uses: actions/upload-artifact@v4
         with:
           name: droidlab-android-${{ inputs.build_type }}-${{ github.run_number }}
           path: |
             ${{ inputs.project_path }}/app/build/outputs/apk/**/*.apk
             ${{ inputs.project_path }}/app/build/outputs/bundle/**/*.aab
+            build-reports/**
           if-no-files-found: error
           retention-days: 14
