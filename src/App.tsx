@@ -219,6 +219,7 @@ function App() {
     if (!/^\d+\.\d+\.\d+$/.test(version.versionName) || !Number.isSafeInteger(version.versionCode) || version.versionCode < 1) {
       throw new Error("Use versionName such as 1.2.3 and a positive integer versionCode.");
     }
+    if (patch.splash && (!/^#[0-9A-Fa-f]{6}$/.test(splash.backgroundColor) || !/^#[0-9A-Fa-f]{6}$/.test(splash.iconBackgroundColor))) throw new Error("Splash colors must be valid six-digit hex colors.");
     let files = [...project.files];
     const put = (path: string, content: string, language = "xml") => {
       const index = files.findIndex(file => file.path === path);
@@ -249,6 +250,11 @@ function App() {
       return file;
     });
     if (patch.splash) {
+      if (splash.logoPath.trim()) {
+        const sourceLogo = project.files.find(file => file.path === splash.logoPath.trim());
+        if (!sourceLogo || !splash.logoPath.toLowerCase().endsWith(".xml")) throw new Error("Splash logo path must point to an existing Android vector drawable XML file in this project.");
+        put("app/src/main/res/drawable/droidlab_splash_icon.xml", sourceLogo.content);
+      }
       const colors = '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="droidlab_splash_background">' + splash.backgroundColor + '</color></resources>\n';
       const styles = '<?xml version="1.0" encoding="utf-8"?>\n<resources>' +
         '<style name="Theme.DroidLab.App" parent="@android:style/Theme.Material.Light.NoActionBar"/>' +
