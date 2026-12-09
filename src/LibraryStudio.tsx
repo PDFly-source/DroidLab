@@ -1,4 +1,5 @@
 import { useMemo, useState, type ComponentType } from "react";
+import type { DroidProject } from "./lib/projectStore";
 import * as LucideIcons from "lucide-react";
 import { Activity, Check, Copy, Download, ExternalLink, Image, Layers3, Plus, Search, ShieldAlert, Smartphone, Trash2 } from "lucide-react";
 
@@ -30,7 +31,7 @@ const iconNames = ["Activity","Airplay","AlarmClock","AlertCircle","ArrowRight",
 function readCustomApis(): ApiItem[] { try { const value = JSON.parse(localStorage.getItem("droidlab-custom-apis") || "[]"); return Array.isArray(value) ? value : []; } catch { return []; } }
 function readCustomDeps(): DependencyItem[] { try { const value = JSON.parse(localStorage.getItem("droidlab-custom-deps") || "[]"); return Array.isArray(value) ? value : []; } catch { return []; } }
 
-export default function LibraryStudio({ module }: { module: string }) {
+export default function LibraryStudio({ module, projects, onProjectUpdated }: { module: string; projects: DroidProject[]; onProjectUpdated: (project: DroidProject) => Promise<void> }) {
  const [query,setQuery] = useState("");
  const [category,setCategory] = useState("All");
  const [customApis,setCustomApis] = useState<ApiItem[]>(readCustomApis);
@@ -48,6 +49,7 @@ export default function LibraryStudio({ module }: { module: string }) {
  const [testBody,setTestBody] = useState("");
  const [testOutput,setTestOutput] = useState("");
  const [testing,setTesting] = useState(false);
+ const [selectedProjectId,setSelectedProjectId] = useState("");
  const apis = [...apiDefaults,...customApis];
  const deps = [...dependencies,...customDeps];
  const filteredApis = useMemo(()=>apis.filter(a=>(a.name+" "+a.category+" "+a.description).toLowerCase().includes(query.toLowerCase()) && (category==="All"||a.category===category)),[apis,query,category]);
@@ -55,6 +57,21 @@ export default function LibraryStudio({ module }: { module: string }) {
  function copy(value:string){ void navigator.clipboard?.writeText(value); setNotice("Copied to clipboard."); }
  function addApi(){ if(!projectApi.trim()||!apiUrl.trim()) return; const next=[...customApis,{id:"custom-"+Date.now(),name:projectApi.trim(),category:"Custom",description:"Owner-added API endpoint or integration.",docs:apiUrl.trim(),example:apiExample.trim()}]; setCustomApis(next); localStorage.setItem("droidlab-custom-apis",JSON.stringify(next)); setProjectApi("Project API");setApiUrl("");setApiExample("");setNotice("Custom API entry saved on this device."); }
  function addDependency(){ if(!depName.trim()||!depCoordinate.trim()||!depVersion.trim()) return; const next=[...customDeps,{id:"custom-"+Date.now(),name:depName.trim(),coordinate:depCoordinate.trim(),version:depVersion.trim(),purpose:"Owner-added Gradle dependency"}];setCustomDeps(next);localStorage.setItem("droidlab-custom-deps",JSON.stringify(next));setDepName("");setDepCoordinate("");setDepVersion("");setNotice("Dependency added to your local catalogue."); }
+ async function applyDependency(dep: DependencyItem) {
+  const project = projects.find(item => item.id === selectedProjectId);
+  if (!project) { setNotice("Select a local project first."); return; }
+  const index = project.files.findIndex(file => file.path === "app/build.gradle.kts" || file.path === "app/build.gradle");
+  if (index < 0) { setNotice("No app module Gradle file found in this project."); return; }
+  const file = project.files[index];
+  if (file.content.includes(dep.coordinate + ":")) { setNotice("This dependency already exists in the selected project."); return; }
+  const statement = 'implementation("' + dep.coordinate + ':' + dep.version + '")';
+  const content = file.content.replace(/dependencies\s*\{/, match => match + "\n    " + statement);
+  if (content === file.content) { setNotice("No dependencies { } block found in the app Gradle file."); return; }
+  const files = [...project.files]; files[index] = { ...file, content };
+  try { await onProjectUpdated({ ...project, files, updatedAt: Date.now() }); setNotice(dep.name + " added to " + project.name + ". Run a build to verify resolution."); }
+  catch (error) { setNotice(error instanceof Error ? error.message : "Could not save project."); }
+ }
+
  async function sendApiRequest() {
   if (!/^https?:\/\//i.test(apiUrl.trim())) { setTestOutput("Enter a valid HTTP or HTTPS URL."); return; }
   setTesting(true); setTestOutput("Sending request…");
@@ -84,8 +101,8 @@ export default function LibraryStudio({ module }: { module: string }) {
    <div className="library-security"><ShieldAlert size={17}/><span>API catalogue entries are references, not proof of provider access. Never paste private API keys into this public browser app. Client-side secrets can be extracted from the device or APK; use a trusted backend for private credentials.</span></div>
   </> : null}
   {module==="Dependency Manager" ? <>
-   <div className="library-toolbar"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search Gradle dependencies"/></label><span className="library-count">{deps.length} entries</span></div>
-   <div className="dependency-list">{filteredDeps.map(dep=><article className="dependency-row" key={dep.id}><div><strong>{dep.name}</strong><p>{dep.purpose}</p><code>{dep.coordinate}:{dep.version}</code></div><div className="dependency-actions"><button className="outline-btn" onClick={()=>copy('implementation("'+dep.coordinate+':'+dep.version+'")')}><Copy size={14}/> Copy Gradle</button>{dep.id.startsWith("custom-")&&<button className="row-action danger" aria-label="Delete dependency" onClick={()=>{const next=customDeps.filter(x=>x.id!==dep.id);setCustomDeps(next);localStorage.setItem("droidlab-custom-deps",JSON.stringify(next));}}><Trash2 size={14}/></button>}</div></article>)}</div>
+   <div className="library-toolbar"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search Gradle dependencies"/></label><span className="library-count">{deps.length} entries</span></div><div className="github-card library-add-card"><h2>Apply to Android project</h2><select className="modal-input" value={selectedProjectId} onChange={e=>setSelectedProjectId(e.target.value)}><option value="">Select local project</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+   <div className="dependency-list">{filteredDeps.map(dep=><article className="dependency-row" key={dep.id}><div><strong>{dep.name}</strong><p>{dep.purpose}</p><code>{dep.coordinate}:{dep.version}</code></div><div className="dependency-actions"><button className="outline-btn" onClick={()=>copy('implementation("'+dep.coordinate+':'+dep.version+'")')}><Copy size={14}/> Copy Gradle</button><button className="outline-btn" onClick={()=>void applyDependency(dep)}><Plus size={14}/> Add to project</button>{dep.id.startsWith("custom-")&&<button className="row-action danger" aria-label="Delete dependency" onClick={()=>{const next=customDeps.filter(x=>x.id!==dep.id);setCustomDeps(next);localStorage.setItem("droidlab-custom-deps",JSON.stringify(next));}}><Trash2 size={14}/></button>}</div></article>)}</div>
    <div className="github-card library-add-card"><h2><Plus size={17}/> Add Gradle dependency</h2><div className="library-form-grid"><input className="modal-input" value={depName} onChange={e=>setDepName(e.target.value)} placeholder="Library name"/><input className="modal-input" value={depCoordinate} onChange={e=>setDepCoordinate(e.target.value)} placeholder="group:artifact"/><input className="modal-input" value={depVersion} onChange={e=>setDepVersion(e.target.value)} placeholder="Version"/></div><button className="primary-btn" onClick={addDependency} disabled={!depName.trim()||!depCoordinate.trim()||!depVersion.trim()}>Add to catalogue</button></div>
    <div className="library-notice"><Activity size={17}/><span>Catalogue versions are reference defaults, not automatically resolved compatibility claims. Check Android Gradle Plugin, Kotlin and compile SDK compatibility before applying dependencies.</span></div>
   </> : null}
