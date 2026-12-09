@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ComponentType } from "react";
+import * as LucideIcons from "lucide-react";
 import { Activity, Check, Copy, Download, ExternalLink, Image, Layers3, Plus, Search, ShieldAlert, Smartphone, Trash2 } from "lucide-react";
 
 type ApiItem = { id: string; name: string; category: string; description: string; docs: string; example: string };
@@ -42,6 +43,11 @@ export default function LibraryStudio({ module }: { module: string }) {
  const [depName,setDepName] = useState("");
  const [depCoordinate,setDepCoordinate] = useState("");
  const [depVersion,setDepVersion] = useState("");
+ const [testMethod,setTestMethod] = useState("GET");
+ const [testHeaders,setTestHeaders] = useState("");
+ const [testBody,setTestBody] = useState("");
+ const [testOutput,setTestOutput] = useState("");
+ const [testing,setTesting] = useState(false);
  const apis = [...apiDefaults,...customApis];
  const deps = [...dependencies,...customDeps];
  const filteredApis = useMemo(()=>apis.filter(a=>(a.name+" "+a.category+" "+a.description).toLowerCase().includes(query.toLowerCase()) && (category==="All"||a.category===category)),[apis,query,category]);
@@ -49,18 +55,31 @@ export default function LibraryStudio({ module }: { module: string }) {
  function copy(value:string){ void navigator.clipboard?.writeText(value); setNotice("Copied to clipboard."); }
  function addApi(){ if(!projectApi.trim()||!apiUrl.trim()) return; const next=[...customApis,{id:"custom-"+Date.now(),name:projectApi.trim(),category:"Custom",description:"Owner-added API endpoint or integration.",docs:apiUrl.trim(),example:apiExample.trim()}]; setCustomApis(next); localStorage.setItem("droidlab-custom-apis",JSON.stringify(next)); setProjectApi("Project API");setApiUrl("");setApiExample("");setNotice("Custom API entry saved on this device."); }
  function addDependency(){ if(!depName.trim()||!depCoordinate.trim()||!depVersion.trim()) return; const next=[...customDeps,{id:"custom-"+Date.now(),name:depName.trim(),coordinate:depCoordinate.trim(),version:depVersion.trim(),purpose:"Owner-added Gradle dependency"}];setCustomDeps(next);localStorage.setItem("droidlab-custom-deps",JSON.stringify(next));setDepName("");setDepCoordinate("");setDepVersion("");setNotice("Dependency added to your local catalogue."); }
+ async function sendApiRequest() {
+  if (!/^https?:\/\//i.test(apiUrl.trim())) { setTestOutput("Enter a valid HTTP or HTTPS URL."); return; }
+  setTesting(true); setTestOutput("Sending request…");
+  try {
+   const headers = testHeaders.trim() ? JSON.parse(testHeaders) as Record<string,string> : {};
+   const response = await fetch(apiUrl.trim(), { method: testMethod, headers: { ...(testMethod !== "GET" ? { "Content-Type": "application/json" } : {}), ...headers }, ...(testMethod === "GET" || testMethod === "HEAD" ? {} : { body: testBody || undefined }) });
+   const body = await response.text();
+   setTestOutput("HTTP " + response.status + " " + response.statusText + "\n" + body.slice(0,10000));
+  } catch (error) { setTestOutput("Request failed. Check URL, network and CORS. " + (error instanceof Error ? error.message : "")); }
+  finally { setTesting(false); }
+ }
+
  const title = module;
  return <section className="library-page">
   <div className="welcome-row"><div><div className="eyebrow"><Layers3 size={14}/> DROIDLAB RESOURCE CENTER</div><h1>{title.split(" ")[0]} <span>{title.split(" ").slice(1).join(" ")}.</span></h1><p>Owner-managed development resources, catalogues and setup references.</p></div></div>
   {module==="Icon Library" ? <>
    <div className="library-toolbar"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search icon names"/></label><span className="library-count">{iconNames.filter(n=>n.toLowerCase().includes(query.toLowerCase())).length} icons</span></div>
    <div className="library-notice"><Image size={17}/><span>Icon catalogue uses Lucide-compatible names. Select icons to collect names, then use the corresponding icon package in your Android project or export your chosen names.</span></div>
-   <div className="icon-library-grid">{iconNames.filter(n=>n.toLowerCase().includes(query.toLowerCase())).map(name=><button key={name} className={selectedIcons.includes(name)?"icon-library-tile chosen":"icon-library-tile"} onClick={()=>setSelectedIcons(items=>items.includes(name)?items.filter(x=>x!==name):[...items,name])}><span className="icon-library-glyph">{name.slice(0,1)}</span><strong>{name}</strong><small>{selectedIcons.includes(name)?"Selected":"Lucide icon name"}</small></button>)}</div>
+   <div className="icon-library-grid">{iconNames.filter(n=>n.toLowerCase().includes(query.toLowerCase())).map(name=><button key={name} className={selectedIcons.includes(name)?"icon-library-tile chosen":"icon-library-tile"} onClick={()=>setSelectedIcons(items=>items.includes(name)?items.filter(x=>x!==name):[...items,name])}><span className="icon-library-glyph">{(() => { const Glyph = (LucideIcons as unknown as Record<string, ComponentType<{ size?: number }>>)[name]; return Glyph ? <Glyph size={20}/> : name.slice(0,1); })()}</span><strong>{name}</strong><small>{selectedIcons.includes(name)?"Selected":"Lucide icon name"}</small></button>)}</div>
    <div className="library-actions"><span>{selectedIcons.length} selected</span><button className="primary-btn" disabled={!selectedIcons.length} onClick={()=>copy(selectedIcons.join("\n"))}><Copy size={15}/> Copy selected names</button><button className="outline-btn" disabled={!selectedIcons.length} onClick={()=>{const blob=new Blob([JSON.stringify(selectedIcons,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="droidlab-icon-selection.json";a.click();URL.revokeObjectURL(url);}}><Download size={15}/> Export list</button></div>
   </> : null}
   {module==="API Library" ? <>
    <div className="library-toolbar"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search API, provider or category"/></label><select className="modal-input library-filter" value={category} onChange={e=>setCategory(e.target.value)}>{["All",...Array.from(new Set(apis.map(a=>a.category)))].map(c=><option key={c}>{c}</option>)}</select></div>
    <div className="api-library-grid">{filteredApis.map(api=><article className="library-card" key={api.id}><div className="library-card-top"><span className="library-category">{api.category}</span>{api.id.startsWith("custom-")&&<button className="row-action danger" aria-label="Delete API" onClick={()=>{const next=customApis.filter(x=>x.id!==api.id);setCustomApis(next);localStorage.setItem("droidlab-custom-apis",JSON.stringify(next));}}><Trash2 size={14}/></button>}</div><h3>{api.name}</h3><p>{api.description}</p><code>{api.example}</code><div className="library-card-actions"><a href={api.docs} target="_blank" rel="noreferrer">Documentation <ExternalLink size={13}/></a><button className="outline-btn" onClick={()=>copy(api.example)}><Copy size={13}/> Copy sample</button></div></article>)}</div>
+   <div className="github-card library-add-card"><h2><Activity size={17}/> API request tester</h2><input className="modal-input" value={apiUrl} onChange={e=>setApiUrl(e.target.value)} placeholder="https://api.example.com/v1/resource"/><div className="library-form-grid"><select className="modal-input" value={testMethod} onChange={e=>setTestMethod(e.target.value)}><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select><input className="modal-input" value={testHeaders} onChange={e=>setTestHeaders(e.target.value)} placeholder="Request headers as JSON"/></div><textarea className="modal-input" rows={4} value={testBody} onChange={e=>setTestBody(e.target.value)} placeholder="Optional JSON request body"/><button className="primary-btn" disabled={testing||!apiUrl.trim()} onClick={()=>void sendApiRequest()}>{testing?"Sending…":"Send request"}</button>{testOutput&&<pre className="api-test-output">{testOutput}</pre>}</div>
    <div className="github-card library-add-card"><h2><Plus size={17}/> Add custom API</h2><p>Save an API endpoint or provider reference to your personal catalogue.</p><input className="modal-input" value={projectApi} onChange={e=>setProjectApi(e.target.value)} placeholder="API name"/><input className="modal-input" value={apiUrl} onChange={e=>setApiUrl(e.target.value)} placeholder="Documentation URL or base endpoint"/><input className="modal-input" value={apiExample} onChange={e=>setApiExample(e.target.value)} placeholder="Example endpoint / Gradle coordinate"/><button className="primary-btn" onClick={addApi} disabled={!projectApi.trim()||!apiUrl.trim()}>Save API entry</button></div>
    <div className="library-security"><ShieldAlert size={17}/><span>API catalogue entries are references, not proof of provider access. Never paste private API keys into this public browser app. Client-side secrets can be extracted from the device or APK; use a trusted backend for private credentials.</span></div>
   </> : null}
