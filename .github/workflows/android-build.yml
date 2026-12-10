@@ -16,22 +16,10 @@ on:
           - release
         default: debug
       gradle_task:
-        description: "Optional safe Gradle task (overrides build_type)"
+        description: "Optional allowlisted Gradle task; use default for normal build"
         required: false
-        type: choice
-        options:
-          - ""
-          - tasks
-          - projects
-          - clean
-          - assembleDebug
-          - assembleRelease
-          - bundleDebug
-          - bundleRelease
-          - test
-          - lint
-          - dependencies
-        default: ""
+        type: string
+        default: default
 
 permissions:
   contents: read
@@ -70,7 +58,7 @@ jobs:
           echo "project_path=$PROJECT_PATH" >> "$GITHUB_OUTPUT"
           echo "PROJECT_PATH=$PROJECT_PATH" >> "$GITHUB_ENV"
           TASK="$REQUESTED_GRADLE_TASK"
-          if [[ -z "$TASK" ]]; then
+          if [[ -z "$TASK" || "$TASK" == "default" ]]; then
             if [[ "$REQUESTED_BUILD_TYPE" == "release" ]]; then TASK="assembleRelease bundleRelease"; else TASK="assembleDebug"; fi
           fi
           for item in $TASK; do
